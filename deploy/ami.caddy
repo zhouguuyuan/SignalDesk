@@ -1,0 +1,13 @@
+# AMI 独立站点。部署前由激活工具以 SIGNALDESK_AMI_HOST 渲染，或让 Caddy 读取同名环境变量。
+{$SIGNALDESK_AMI_HOST} {
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        X-Frame-Options DENY
+    }
+    request_body {
+        max_size 510MB
+    }
+    reverse_proxy 127.0.0.1:3100
+}

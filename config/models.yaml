@@ -1,0 +1,16 @@
+# 任务模型只从环境变量或此文件读取，不保存任何凭据。
+default:
+  provider: openai_compatible
+  model: ""
+  embedding_model: ""
+tasks:
+  research:
+    model: ""
+  content_plan:
+    model: ""
+  scene_regeneration:
+    model: ""
+  embedding:
+    model: ""
+  scoring:
+    model: ""

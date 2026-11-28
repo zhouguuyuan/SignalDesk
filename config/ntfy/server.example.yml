@@ -1,0 +1,20 @@
+# 私有 ntfy 配置模板；监听放在防火墙或受控反向代理之后，不直接公开此端口。
+listen-http: "127.0.0.1:8090"
+base-url: "https://ntfy.internal.example"
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"
+
+# 使用实际服务同一配置文件，建立独立发布账号与只读订阅账号：
+#   ntfy user add signaldesk-publisher
+#   ntfy user add signaldesk-subscriber
+#   ntfy access signaldesk-publisher signaldesk wo
+#   ntfy access signaldesk-subscriber signaldesk ro
+# 账号只用于程序和受限代理，发布 token 仅在 SignalDesk 的 .env 保存。
+# 手机使用仅密钥网页/PWA，不输入这些内部账号，不向浏览器发放程序 token。
+# Web Push 通过原生 Service Worker 和浏览器厂商中转；须经用户授权后配置：
+# web-push-public-key: <一次生成，后续复用>
+# web-push-private-key: <仅服务端受限配置>
+# web-push-file: /var/lib/ntfy/webpush.db
+# web-push-email-address: <已明确授权的联系邮箱>
+# iOS/iPadOS 16.4+ 须添加到主屏幕并在 PWA 内授权通知。
+# HTTP 回执、浏览器订阅成功、手机锁屏送达分别验收，不互相冒充。

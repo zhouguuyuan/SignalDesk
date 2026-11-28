@@ -1,0 +1,96 @@
+name: signaldesk
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    network_mode: bridge
+    environment:
+      POSTGRES_DB: signaldesk
+      POSTGRES_USER: signaldesk
+      POSTGRES_PASSWORD: ${SIGNALDESK_POSTGRES_PASSWORD:?请先运行 scripts/dev setup}
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signaldesk -d signaldesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  api:
+    profiles: [app]
+    network_mode: host
+    build: .
+    user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
+    env_file: .env
+    environment:
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
+      SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+    command: ["uv", "run", "--no-sync", "uvicorn", "backend.api.main:app", "--host", "127.0.0.1", "--port", "8188"]
+    volumes: ["./storage:/app/storage", "./config:/app/config"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+  worker:
+    profiles: [app]
+    network_mode: host
+    build: .
+    user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
+    env_file: .env
+    environment:
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
+      SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+    command: ["uv", "run", "--no-sync", "python", "-m", "backend.worker"]
+    volumes: ["./storage:/app/storage", "./config:/app/config"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+  scheduler:
+    profiles: [app]
+    network_mode: host
+    build: .
+    user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
+    env_file: .env
+    environment:
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+    command: ["uv", "run", "--no-sync", "python", "-m", "backend.scheduler"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+  feishu:
+    profiles: [feishu]
+    network_mode: host
+    build: .
+    user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
+    env_file: .env
+    environment:
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+    command: ["uv", "run", "--no-sync", "python", "-m", "backend.notifications.feishu"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+  frontend:
+    profiles: [app]
+    network_mode: host
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    environment:
+      SIGNALDESK_API_URL: http://127.0.0.1:8188
+    depends_on: [api]
+    restart: unless-stopped
+  caddy:
+    profiles: [https]
+    network_mode: host
+    image: caddy:2.10.2-alpine
+    environment:
+      SIGNALDESK_DOMAIN: ${SIGNALDESK_DOMAIN:-localhost}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
+    depends_on: [frontend]
+    restart: unless-stopped
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

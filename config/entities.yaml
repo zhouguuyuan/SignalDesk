@@ -1,0 +1,22 @@
+# 归并和内容标注使用的明确实体词；不用于凭空生成事实。
+entities:
+  - name: OpenAI
+    aliases: [openai, GPT, ChatGPT, Sora]
+  - name: Google DeepMind
+    aliases: [DeepMind, Gemini, Gemma, AlphaFold]
+  - name: Anthropic
+    aliases: [Anthropic, Claude]
+  - name: Meta AI
+    aliases: [Meta AI, Llama, FAIR]
+  - name: Hugging Face
+    aliases: [Hugging Face, Transformers, Diffusers]
+  - name: GitHub Copilot
+    aliases: [GitHub Copilot, GitHub Models]
+  - name: DeepSeek
+    aliases: [DeepSeek, DeepSeek-V3, DeepSeek-R1]
+  - name: 阿里通义
+    aliases: [通义千问, Qwen, 阿里云通义]
+  - name: 百度文心
+    aliases: [文心一言, ERNIE, 百度智能云]
+  - name: 腾讯混元
+    aliases: [混元, Tencent Hunyuan]

@@ -1,0 +1,15 @@
+{
+  "fixture": "固定测试夹具；不是真实研究数据",
+  "event_id": "event-fixture",
+  "summary": "测试报告",
+  "sources": [{"id": "source-1", "url": "https://example.com/report", "title": "测试来源", "excerpt": "测试数字为 42，来源只用于单元测试。", "kind": "web"}],
+  "confirmed_facts": [{"id": "fact-1", "text": "测试数字为 42", "source_ids": ["source-1"], "quotes": {"source-1": "测试数字为 42"}, "status": "confirmed"}],
+  "unconfirmed_claims": [],
+  "timeline": [],
+  "technical_analysis": {},
+  "benchmark_comparisons": [],
+  "market_impact": [],
+  "audience_impact": [],
+  "content_angles": [],
+  "assets": []
+}

@@ -1,0 +1,29 @@
+[project]
+name = "signaldesk"
+version = "0.1.0"
+description = "AI 科技情报与内容生产工作台"
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "fastapi>=0.115,<1", "uvicorn[standard]>=0.34,<1", "sqlalchemy>=2.0,<3",
+  "psycopg[binary]>=3.2,<4", "alembic>=1.14,<2", "pgvector>=0.4,<1",
+  "pydantic-settings>=2.7,<3", "httpx>=0.28,<1", "feedparser>=6.0,<7",
+  "pyyaml>=6.0,<7", "apscheduler>=3.11,<4", "trafilatura>=2.0,<3",
+  "argon2-cffi>=23,<26", "python-multipart>=0.0.20,<1", "lark-oapi>=1.4,<2",
+]
+[project.urls]
+Repository = "https://github.com/zhouguuyuan/SignalDesk"
+Issues = "https://github.com/zhouguuyuan/SignalDesk/issues"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-asyncio>=0.25,<2", "ruff>=0.11,<1"]
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+[tool.ruff]
+line-length = 110
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

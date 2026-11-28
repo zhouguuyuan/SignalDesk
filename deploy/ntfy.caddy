@@ -1,0 +1,60 @@
+# 私有通知站点。部署前由激活工具以 SIGNALDESK_NTFY_HOST 渲染，或让 Caddy 读取同名环境变量。
+{$SIGNALDESK_NTFY_HOST} {
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+        Cache-Control "private, no-store"
+    }
+    handle /_key {
+        rewrite * /api/auth/ntfy/page
+        reverse_proxy 127.0.0.1:8188
+    }
+    handle /_key/login {
+        rewrite * /api/auth/key
+        reverse_proxy 127.0.0.1:8188
+    }
+    handle {
+        route {
+            forward_auth 127.0.0.1:8188 {
+                uri /api/auth/ntfy/check
+            }
+            # 原生账号/token API 不属于只读网页，禁止取出内部程序凭据。
+            @account path /v1/account /v1/account/*
+            respond @account "网页仅使用密钥会话" 404
+            # 仅修补原生 HTML 的 manifest 凭据模式；清单、图标和消息仍全部检查 Session。
+            @document {
+                path / /app /settings /signaldesk
+                method GET
+                header Accept *text/html*
+            }
+            handle @document {
+                rewrite * /api/auth/ntfy/document
+                reverse_proxy 127.0.0.1:8188
+            }
+            # ntfy 原生 fetch 用 JSON.stringify，浏览器默认 Content-Type 为 text/plain。
+            # 因而允许两种类型，但必须同时满足精确路径、方法、Origin 和浏览器同源元数据。
+            @webpush {
+                path /v1/webpush
+                method POST DELETE
+                header Origin https://{$SIGNALDESK_NTFY_HOST}
+                header Sec-Fetch-Site same-origin
+                header_regexp Content-Type "(?i)^(application/json|text/plain)(;.*)?$"
+            }
+            handle @webpush {
+                request_body {
+                    max_size 16KB
+                }
+                reverse_proxy 127.0.0.1:8090 {
+                    import /etc/caddy/ami-ntfy-reader.conf
+                }
+            }
+            @write not method GET HEAD
+            respond @write "通知订阅只允许读取；后台订阅须来自本站" 403
+            reverse_proxy 127.0.0.1:8090 {
+                # 部署脚本生成此受限文件，里面仅有独立只读 token，绝非团队密钥。
+                import /etc/caddy/ami-ntfy-reader.conf
+            }
+        }
+    }
+}

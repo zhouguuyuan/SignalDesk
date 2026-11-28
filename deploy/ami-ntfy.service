@@ -1,0 +1,26 @@
+[Unit]
+Description=AMI 三人私有通知服务
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=ami
+Group=ami
+Slice=ami.slice
+WorkingDirectory=/var/lib/ami
+Environment=HOME=/var/lib/ami
+ExecStart=/opt/ami/runtime/bin/ntfy serve --config /etc/ami/ntfy.yml
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ami
+
+[Install]
+WantedBy=multi-user.target

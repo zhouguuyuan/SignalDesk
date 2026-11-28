@@ -1,0 +1,114 @@
+# 受信任的公开种子来源；凭据型 API 保持禁用，配置凭据后由管理员启用。
+sources:
+  - id: openai-news
+    name: OpenAI News
+    kind: rss
+    url: https://openai.com/news/rss.xml
+    region: overseas
+    official: true
+    interval_seconds: 9000
+    options:
+      limit: 30
+      official_breaking: true
+  - id: google-deepmind
+    name: Google DeepMind Blog
+    kind: rss
+    url: https://deepmind.google/blog/rss.xml
+    region: overseas
+    official: true
+    interval_seconds: 9000
+    options:
+      limit: 30
+      official_breaking: true
+  - id: huggingface-blog
+    name: Hugging Face Blog
+    kind: rss
+    url: https://huggingface.co/blog/feed.xml
+    region: overseas
+    official: true
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: github-ai-blog
+    name: GitHub AI Blog
+    kind: rss
+    url: https://github.blog/ai-and-ml/feed/
+    region: overseas
+    official: true
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: hackernews-ai
+    name: Hacker News AI
+    kind: rss
+    url: https://hnrss.org/newest?q=AI
+    region: overseas
+    official: false
+    interval_seconds: 9000
+    options:
+      limit: 40
+  - id: qbitai
+    name: 量子位
+    kind: rss
+    url: https://www.qbitai.com/feed
+    region: domestic
+    official: false
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: ithome
+    name: IT之家
+    kind: rss
+    url: https://www.ithome.com/rss/
+    region: domestic
+    official: false
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: arxiv-ai
+    name: arXiv cs.AI
+    kind: rss
+    url: https://rss.arxiv.org/rss/cs.AI
+    region: overseas
+    official: true
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: github-roadmap-releases
+    name: GitHub Roadmap Releases
+    kind: github
+    url: https://api.github.com/repos/github/roadmap/releases
+    region: overseas
+    official: true
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: huggingface-daily-papers
+    name: Hugging Face Daily Papers
+    kind: huggingface
+    url: https://huggingface.co/api/daily_papers
+    region: overseas
+    official: false
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: reddit-artificial-intelligence
+    name: Reddit r/artificial
+    kind: reddit
+    url: https://oauth.reddit.com/r/artificial/new?raw_json=1
+    region: overseas
+    official: false
+    enabled: false
+    interval_seconds: 9000
+    options:
+      limit: 30
+  - id: x-ai-search
+    name: X AI Recent Search
+    kind: x
+    url: https://api.x.com/2/tweets/search/recent
+    region: overseas
+    official: false
+    enabled: false
+    interval_seconds: 9000
+    options:
+      limit: 20

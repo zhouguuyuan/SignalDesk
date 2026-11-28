@@ -1,0 +1,11 @@
+[Unit]
+Description=AMI 专属资源预算，不包含原公共站点
+
+[Slice]
+CPUQuota=75%
+MemoryHigh=480M
+MemoryMax=650M
+MemorySwapMax=1536M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+# 私有 SearXNG 配置模板；只允许本机/私网受控调用，禁止直接开放公网。
+# 此监听配置适用于原生进程；若独立使用容器，另核对其监听与仅 loopback 端口映射。
+use_default_settings: true
+
+server:
+  bind_address: "127.0.0.1"
+  port: 8888
+  secret_key: "replace-with-a-random-private-value"
+  # 私有入口由防火墙/ACL 控制；不启用需要额外 Valkey/Redis 的公网 limiter。
+  limiter: false
+  image_proxy: false
+
+search:
+  formats:
+    - json

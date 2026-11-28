@@ -1,0 +1,331 @@
+"""OpenAI-compatible LLM 客户端，负责配置、预算和调用账单。"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+import yaml
+from sqlalchemy import func, select, text
+
+from backend.contracts import BudgetExceeded, NotConfigured
+from backend.db import db_session
+from backend.models import ModelCall
+from backend.settings import get_settings
+
+_ROOT = Path(__file__).resolve().parents[2]
+_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
+def _model_config(task: str) -> dict[str, Any]:
+    path = _ROOT / "config" / "models.yaml"
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = yaml.safe_load(handle) or {}
+    except (OSError, yaml.YAMLError):
+        data = {}
+    default = data.get("default") or {}
+    task_config = (data.get("tasks") or {}).get(task) or {}
+    model = os.getenv(f"SIGNALDESK_{task.upper()}_MODEL") or task_config.get("model") or default.get("model")
+    settings = get_settings()
+    return {
+        "provider": task_config.get("provider") or default.get("provider") or "openai_compatible",
+        "model": model or settings.llm_model,
+        "embedding_model": task_config.get("model") or default.get("embedding_model") or settings.embedding_model,
+    }
+
+
+def _require_model(task: str) -> tuple[Any, dict[str, Any]]:
+    settings = get_settings()
+    config = _model_config(task)
+    if not settings.llm_api_key and getattr(settings, "llm_mode", "metered") != "gateway_plan":
+        raise NotConfigured("缺少 SIGNALDESK_LLM_API_KEY")
+    if not config["model"]:
+        raise NotConfigured(f"任务 {task} 未配置模型（config/models.yaml 或 SIGNALDESK_LLM_MODEL）")
+    if not settings.llm_base_url.startswith(("http://", "https://")):
+        raise NotConfigured("SIGNALDESK_LLM_BASE_URL 必须是 HTTP(S) 地址")
+    return settings, config
+
+
+def _gateway_root(settings: Any) -> str:
+    parsed = urlsplit(settings.llm_base_url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname not in ("127.0.0.1", "localhost", "::1") or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path.rstrip("/") != "/v1":
+        raise NotConfigured("既有网关额度模式仅接受 loopback 的 /v1 地址；远端请通过受控私有隧道")
+    return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
+
+
+async def _gateway_candidates(settings: Any, model: str) -> set[str]:
+    """元数据失败或任何候选可能按量收费时，在发出推理前停止。"""
+    root = _gateway_root(settings)
+    try:
+        async with httpx.AsyncClient(timeout=8, proxy=None, trust_env=False, follow_redirects=False) as client:
+            models = await client.get(root + "/admin/models")
+            models.raise_for_status()
+            quota = await client.get(root + "/admin/quota")
+            quota.raise_for_status()
+        aliases = models.json().get("aliases", {})
+        providers = quota.json().get("providers", {})
+        candidates = aliases.get(model) or []
+        if not candidates:
+            raise NotConfigured("网关未公布该模型别名的候选，禁止推理")
+        accepted = set()
+        for candidate in candidates:
+            provider = candidate.get("provider")
+            if not provider or providers.get(provider, {}).get("billing") not in ("plan", "free"):
+                raise NotConfigured("模型候选包含 PAYG 或未知计费渠道，未发送推理请求")
+            accepted.add(provider)
+        return accepted
+    except NotConfigured:
+        raise
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise NotConfigured("无法确认网关非 PAYG 路由，未发送推理请求") from exc
+
+
+def _estimate_tokens(value: Any) -> int:
+    return max(1, len(json.dumps(value, ensure_ascii=False, separators=(",", ":"))) // 4)
+
+
+def _price_known(settings: Any) -> bool:
+    prices = (settings.llm_input_per_million_usd, settings.llm_output_per_million_usd)
+    return all(value is not None and math.isfinite(float(value)) and float(value) >= 0 for value in prices)
+
+
+def _require_billing(settings: Any) -> None:
+    mode = getattr(settings, "llm_mode", "metered")
+    if mode == "gateway_plan":
+        _gateway_root(settings)
+        return
+    if mode != "metered":
+        raise NotConfigured("未知模型额度模式")
+    if not math.isfinite(float(settings.llm_daily_budget_usd)) or settings.llm_daily_budget_usd <= 0:
+        raise NotConfigured("必须配置正数预算 SIGNALDESK_LLM_DAILY_BUDGET_USD 才能调用外部模型")
+    if not _price_known(settings):
+        raise NotConfigured("必须配置价格 SIGNALDESK_LLM_INPUT_PER_MILLION_USD 和 SIGNALDESK_LLM_OUTPUT_PER_MILLION_USD 才能调用外部模型")
+
+
+def _estimated_cost(settings: Any, input_tokens: int, output_tokens: int) -> float | None:
+    if getattr(settings, "llm_mode", "metered") == "gateway_plan" or not _price_known(settings):
+        return None
+    return (input_tokens * settings.llm_input_per_million_usd + output_tokens * settings.llm_output_per_million_usd) / 1_000_000
+
+
+def _advisory_key() -> int:
+    # 固定键只用于同一预算池，PostgreSQL advisory lock 不会持有表锁。
+    return 918273645
+
+
+def _reserve_call(settings: Any, model: str, task: str, input_tokens: int, *, provider: str = "openai_compatible") -> tuple[str, float, float | None]:
+    _require_billing(settings)
+    output_tokens = max(1, int(settings.llm_max_output_tokens))
+    estimated = _estimated_cost(settings, input_tokens, output_tokens)
+    reserved = estimated or 0.0
+    with db_session() as session:
+        if settings.llm_daily_budget_usd > 0 and estimated is not None:
+            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _advisory_key()})
+            start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+            used = session.scalar(
+                select(func.coalesce(func.sum(ModelCall.reserved_cost), 0.0)).where(
+                    ModelCall.created_at >= start,
+                    ModelCall.status.in_(["reserved", "running", "succeeded", "failed_unknown"]),
+                )
+            ) or 0.0
+            if float(used) + reserved > settings.llm_daily_budget_usd:
+                raise BudgetExceeded("LLM 日预算不足；本次调用未发送")
+        record = ModelCall(
+            provider=provider,
+            model=model,
+            requested_model=model,
+            billing_mode=getattr(settings, "llm_mode", "metered"),
+            task=task,
+            input_tokens=input_tokens,
+            reserved_cost=reserved,
+            estimated_cost=estimated,
+            status="reserved",
+        )
+        session.add(record)
+        session.flush()
+        return record.id, reserved, estimated
+
+
+def _finish_call(call_id: str, *, status: str, input_tokens: int | None = None,
+                 output_tokens: int | None = None, elapsed: float | None = None,
+                 estimated_cost: float | None = None, error: str | None = None,
+                 provider: str | None = None, model: str | None = None) -> None:
+    with db_session() as session:
+        record = session.get(ModelCall, call_id)
+        if record is None:
+            return
+        record.status = status
+        if provider:
+            record.provider = provider
+        if model:
+            record.model = model
+        if estimated_cost is not None:
+            # 只有最终费用已知时才释放预留，未知失败不能让后续调用超支。
+            record.reserved_cost = estimated_cost
+        record.input_tokens = input_tokens
+        record.output_tokens = output_tokens
+        record.elapsed_seconds = elapsed
+        record.estimated_cost = estimated_cost
+        record.error = error
+
+
+def _json_from_text(content: str) -> dict[str, Any]:
+    text_value = content.strip()
+    if text_value.startswith("```"):
+        lines = text_value.splitlines()
+        text_value = "\n".join(lines[1:-1]).strip()
+    try:
+        value = json.loads(text_value)
+    except json.JSONDecodeError:
+        decoder = json.JSONDecoder()
+        value = None
+        for index, char in enumerate(text_value):
+            if char not in "{[":
+                continue
+            try:
+                value, _ = decoder.raw_decode(text_value[index:])
+                break
+            except json.JSONDecodeError:
+                continue
+        if value is None:
+            raise ValueError("模型未返回有效 JSON")
+    if not isinstance(value, dict):
+        raise ValueError("模型 JSON 顶层必须是对象")
+    return value
+
+
+def _response_payload(response: httpx.Response) -> dict[str, Any]:
+    if len(response.content) > _MAX_RESPONSE_BYTES:
+        raise ValueError("模型响应超过大小限制")
+    response.raise_for_status()
+    payload = response.json()
+    choices = payload.get("choices") or []
+    if not choices:
+        raise ValueError("模型响应缺少 choices")
+    message = choices[0].get("message") or {}
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("模型响应缺少文本内容")
+    usage = payload.get("usage") or {}
+    return {
+        "content": content,
+        "input_tokens": usage.get("prompt_tokens"),
+        "output_tokens": usage.get("completion_tokens"),
+    }
+
+
+async def complete_json(task: str, system: str, data: dict, schema: dict | None = None) -> dict:
+    """调用兼容 Chat Completions 的服务并只返回 JSON 对象。"""
+    settings, config = _require_model(task)
+    model = config["model"]
+    gateway_mode = getattr(settings, "llm_mode", "metered") == "gateway_plan"
+    accepted_providers = await _gateway_candidates(settings, model) if gateway_mode else set()
+    input_tokens = _estimate_tokens({"system": system, "data": data})
+    call_id, _, _ = _reserve_call(settings, model, task, input_tokens, provider=config["provider"])
+    started = time.monotonic()
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+        ],
+        "temperature": 0,
+        "max_tokens": settings.llm_max_output_tokens,
+        "response_format": {"type": "json_object"},
+    }
+    if schema:
+        payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "structured_response", "schema": schema}}
+    if gateway_mode:
+        # 当前既有渠道没有声明 structured_output，发送 response_format 会被网关准入拒绝。
+        # 仅调整传输能力声明；返回值仍须通过相同 JSON、证据和 Pydantic 校验。
+        payload.pop("response_format", None)
+        payload["messages"][0]["content"] += "\n只输出一个合法 JSON 对象，不输出工具调用或其他文字。"
+        if schema:
+            payload["messages"][1]["content"] = json.dumps({"input": data, "output_schema": schema}, ensure_ascii=False)
+    headers = {"Content-Type": "application/json"}
+    if settings.llm_api_key and not gateway_mode:
+        headers["Authorization"] = f"Bearer {settings.llm_api_key}"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(getattr(settings, "llm_timeout_seconds", 120.0), connect=10.0),
+            proxy=None if gateway_mode else getattr(settings, "http_proxy", None), trust_env=False, follow_redirects=False) as client:
+            response = await client.post(
+                settings.llm_base_url.rstrip("/") + "/chat/completions", headers=headers, json=payload,
+            )
+        response.raise_for_status()
+        actual_provider = getattr(response, "headers", {}).get("x-gateway-provider")
+        actual_model = getattr(response, "headers", {}).get("x-gateway-model")
+        if gateway_mode and (actual_provider not in accepted_providers or not actual_model):
+            raise ValueError(f"网关响应未确认预检渠道和实际模型：HTTP {response.status_code}，provider={actual_provider!r}，model={actual_model!r}；结果不登记为成功")
+        parsed = _response_payload(response)
+        input_tokens_actual = parsed["input_tokens"]
+        output_tokens = parsed["output_tokens"]
+        cost = None
+        if isinstance(input_tokens_actual, int) and isinstance(output_tokens, int):
+            cost = _estimated_cost(settings, input_tokens_actual, output_tokens)
+        value = _json_from_text(parsed["content"])
+        _finish_call(call_id, status="succeeded", input_tokens=input_tokens_actual,
+                     output_tokens=output_tokens, elapsed=time.monotonic() - started, estimated_cost=cost,
+                     provider=actual_provider, model=actual_model)
+        return value
+    except Exception as exc:
+        # API 超时、连接失败和响应格式错误都保留为未知账单，绝不伪造零费用。
+        try:
+            _finish_call(call_id, status="failed_unknown", input_tokens=input_tokens,
+                         elapsed=time.monotonic() - started, estimated_cost=None, error=str(exc)[:2000])
+        except Exception:
+            pass
+        raise
+
+
+async def embed_text(text_value: str) -> tuple[list[float], str]:
+    """请求向量并返回向量及实际模型名。"""
+    settings = get_settings()
+    if getattr(settings, "llm_mode", "metered") == "gateway_plan":
+        raise NotConfigured("本机网关不提供 Embedding；未调用任何付费向量接口")
+    config = _model_config("embedding")
+    model = config["embedding_model"] or config["model"]
+    if not settings.llm_api_key:
+        raise NotConfigured("缺少 SIGNALDESK_LLM_API_KEY")
+    if not model:
+        raise NotConfigured("未配置 embedding 模型")
+    input_tokens = _estimate_tokens(text_value)
+    call_id, _, _ = _reserve_call(settings, model, "embedding", input_tokens, provider=config["provider"])
+    started = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False) as client:
+            response = await client.post(
+                settings.llm_base_url.rstrip("/") + "/embeddings",
+                headers={"Authorization": f"Bearer {settings.llm_api_key}", "Content-Type": "application/json"},
+                json={"model": model, "input": text_value},
+            )
+        if len(response.content) > _MAX_RESPONSE_BYTES:
+            raise ValueError("向量响应超过大小限制")
+        response.raise_for_status()
+        payload = response.json()
+        vector = ((payload.get("data") or [{}])[0]).get("embedding")
+        if not isinstance(vector, list) or not vector or not all(isinstance(v, (int, float)) for v in vector):
+            raise ValueError("向量响应格式无效")
+        usage = payload.get("usage") or {}
+        actual_input = usage.get("prompt_tokens") or usage.get("total_tokens")
+        known_usage = isinstance(actual_input, int)
+        actual_input = actual_input or input_tokens
+        _finish_call(call_id, status="succeeded", input_tokens=actual_input, output_tokens=0,
+                     elapsed=time.monotonic() - started,
+                     estimated_cost=_estimated_cost(settings, actual_input, 0) if known_usage else None)
+        return [float(v) for v in vector], model
+    except Exception as exc:
+        try:
+            _finish_call(call_id, status="failed_unknown", input_tokens=input_tokens,
+                         elapsed=time.monotonic() - started, estimated_cost=None, error=str(exc)[:2000])
+        except Exception:
+            pass
+        raise

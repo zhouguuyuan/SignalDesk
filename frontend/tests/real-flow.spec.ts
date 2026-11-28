@@ -1,0 +1,50 @@
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// 此测试不拦截 API；仅在显式提供隔离验收状态时运行。
+const stateFile = process.env.SIGNALDESK_E2E_STATE;
+const state = stateFile ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
+
+test('真实手机流程：通知链接登录回跳、确认认领与素材包下载', async ({ page }) => {
+  test.skip(!state, '需 scripts.browser_smoke 提供真实隔离后端，不以 mock 冒充端到端');
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const output = path.join(state.output, 'browser');
+  fs.mkdirSync(output, { recursive: true });
+  await page.goto(`/events/${state.browser_event_id}`);
+  await expect(page.getByRole('heading', { name: '登录工作台' })).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await page.getByLabel('用户名', { exact: true }).fill('smoke-editor-0');
+  await page.getByLabel('密码', { exact: true }).fill('isolated-smoke-not-production');
+  await page.getByRole('button', { name: '进入工作台' }).click();
+  await expect(page).toHaveURL(new RegExp(`/events/${state.browser_event_id}$`));
+  await expect(page.getByText('查看通知不会开工。团队成员确认制作并认领后，才自动启动研究、PPT 和口播任务。')).toBeVisible();
+  const before = await (await page.request.get(`/api/events/${state.browser_event_id}`)).json();
+  expect(before.jobs.filter((job: { kind: string }) => job.kind === 'research')).toHaveLength(0);
+  const confirmed = page.waitForResponse(response => response.url().endsWith(`/api/events/${state.browser_event_id}/claim`) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: '确认制作并认领' }).click();
+  expect((await confirmed).status()).toBe(200);
+  await expect(page.getByRole('button', { name: '已由 smoke-editor-0 认领' })).toBeDisabled();
+  const after = await (await page.request.get(`/api/events/${state.browser_event_id}`)).json();
+  expect(after.jobs.filter((job: { kind: string }) => job.kind === 'research')).toHaveLength(1);
+  await page.screenshot({ path: path.join(output, 'confirmed-mobile.png'), fullPage: true });
+  await page.goto(`/factory/${state.project_id}?event=${state.event_id}`);
+  await expect(page.getByRole('heading', { name: '内容工厂' })).toBeVisible();
+  const downloadLink = page.getByRole('link', { name: '下载素材包' });
+  await expect(downloadLink).toHaveAttribute('href', `/api/artifacts/${state.bundle_id}/download`);
+  const downloading = page.waitForEvent('download');
+  await downloadLink.click();
+  const download = await downloading;
+  const target = path.join(output, 'downloaded-bundle.zip');
+  await download.saveAs(target);
+  expect(fs.statSync(target).size).toBeGreaterThan(1000);
+  expect(fs.readFileSync(target).subarray(0, 2).toString()).toBe('PK');
+  await page.getByRole('button', { name: '60s', exact: true }).click();
+  await expect(page.getByText('此版本暂无在线实际预览；完成素材包包含对应时长横竖 PPT 和口播')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: path.join(output, 'factory-mobile.png'), fullPage: true });
+  expect(errors).toEqual([]);
+});

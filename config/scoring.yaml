@@ -1,0 +1,15 @@
+version: scoring-v1
+weights:
+  relevance: 0.15
+  importance: 0.20
+  momentum: 0.15
+  information_gap: 0.25
+  timeliness: 0.10
+  virality: 0.10
+  producibility: 0.05
+thresholds:
+  high: 85
+  medium: 70
+  low: 50
+coverage: 0.5
+# 热度无历史校准时保持 null；国内缺失不按零计算。
