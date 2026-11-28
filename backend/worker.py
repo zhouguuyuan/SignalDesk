@@ -27,6 +27,7 @@ from backend.models import (
 )
 from backend.collectors.http import HttpFetchError
 from backend.jobs import queue
+from backend.notifications.topics import is_push_topic
 from backend.contracts import ContentPlan, ResearchReport, NotConfigured, BudgetExceeded
 from backend.settings import get_settings
 
@@ -96,6 +97,8 @@ async def perform(task):
         revision = payload["revision"]
         if event.revision != revision or event.status in ("archived", "published"):
             raise ObsoleteInput("通知已过期或选题已结束，不发送旧事件")
+        if not is_push_topic(event.title):
+            raise ObsoleteInput("事件标题不符合 AI 或军事推送范围")
         channel = "ntfy" if kind == "ntfy" else get_settings().notification_channel
         if channel == "feishu":
             from backend.notifications.feishu import notify

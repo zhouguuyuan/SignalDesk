@@ -6,6 +6,33 @@ from backend import worker
 from backend.api.main import selection_snapshot
 from backend.models import now
 from backend.contracts import NotConfigured
+from backend.notifications.topics import is_push_topic
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        ("国产大模型发布新版本", True),
+        ("New ＡＩ tools for developers", True),
+        ("海军启动联合军演", True),
+        ("Defence ministry announces new budget", True),
+        ("Retail sales rise in Taiwan", False),
+        ("New air conditioner goes on sale", False),
+        ("GitHub announces new billing plans", False),
+        ("学校开展消防演习", False),
+    ],
+)
+def test_push_topic(title, expected):
+    assert is_push_topic(title) is expected
+
+
+@pytest.mark.parametrize("kind", ["notify", "ntfy"])
+async def test_existing_out_of_scope_notification_is_skipped(monkeypatch, kind):
+    event = SimpleNamespace(title="New smartphone goes on sale", revision=1, status="candidate")
+    monkeypatch.setattr(worker, "event_articles", lambda event_id: (event, []))
+
+    with pytest.raises(worker.ObsoleteInput, match="推送范围"):
+        await worker.perform({"kind": kind, "event_id": "event", "payload": {"revision": 1}})
 
 @pytest.fixture
 def runtime(monkeypatch):

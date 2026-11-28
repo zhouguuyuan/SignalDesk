@@ -27,6 +27,7 @@ from backend.models import (
     uid,
 )
 from backend.scoring.ranker import score_event
+from backend.notifications.topics import is_push_topic
 from backend.scoring.signals import calibrated_virality, information_gap, momentum, relevance, timeliness
 from .cluster import choose_event
 
@@ -618,7 +619,11 @@ async def collect_and_ingest(source_id: str) -> dict:
             crossed_threshold = (
                 previous_score is None and scored["score"] is not None and scored["score"] >= high_threshold
             ) or (previous_score is not None and previous_score < high_threshold <= (scored["score"] or 0))
-            should_notify = bool(scored["notify"] and (is_new_event or revision_changed or crossed_threshold))
+            should_notify = (
+                scored["notify"]
+                and is_push_topic(event.title)
+                and (is_new_event or revision_changed or crossed_threshold)
+            )
             if should_notify:
                 job_id = _queue_notify(session, event.id, event.revision)
                 if job_id:
