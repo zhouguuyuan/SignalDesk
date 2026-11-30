@@ -19,7 +19,7 @@ test.describe('production flow', () => {
     await page.getByRole('button', { name: '登录工作台', exact: true }).click();
     await expect(page).toHaveURL(/\/radar$/);
     await expect(page.getByText('还没有可显示的事件')).toBeVisible();
-    await expect(page.locator('.radar-table tbody tr')).toHaveCount(0);
+    await expect(page.getByRole('row')).toHaveCount(0);
   });
 
   test('API 离线时呈现错误与重试，而不是伪造任务', async ({ page }) => {
@@ -81,7 +81,7 @@ test.describe('production flow', () => {
     await page.getByLabel('口播', { exact: true }).fill('编辑后的固定测试口播');
     await page.getByRole('button', { name: '开始渲染' }).click();
     await expect.poll(() => rendered).toBe(true);
-    await expect(page.locator('.page-header .lede')).toContainText('版本 2');
+    await expect(page.getByRole('main').getByText(/固定测试计划 · 版本 2/)).toBeVisible();
     await page.getByRole('button', { name: '刷新产物' }).click();
     const preview = page.getByRole('img', { name: 'PPT 实际渲染预览：固定测试标题' });
     await expect(preview).toHaveAttribute('src', '/api/artifacts/preview-fixture/preview');

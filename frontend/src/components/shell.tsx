@@ -2,21 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Bell, Blocks, ChevronRight, Factory, GitBranch, LogOut, Radar, Settings, Signal, UserRound } from 'lucide-react';
+import { Bell, ChevronRight, LogOut, Signal, UserRound } from 'lucide-react';
+import { navigationItems, resolveNavigation, type NavigationItem } from '@/config/navigation';
+import { siteConfig } from '@/config/site';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import type { User } from '@/lib/types';
 import { cn } from './utils';
 
-const primaryNav = [
-  { href: '/radar', label: '趋势雷达', hint: '发现值得做的选题', icon: Radar },
-  { href: '/production', label: '生产看板', hint: '跟进制作与交付', icon: Factory },
-  { href: '/workflow', label: '工作流', hint: '配置采集与生成', icon: GitBranch },
-];
-const secondaryNav = [
-  { href: '/settings', label: '设置', icon: Settings },
-  { href: '/plugins', label: '扩展插件', icon: Blocks },
-];
+const primaryNav = navigationItems.filter(item => item.group === 'primary');
+const secondaryNav = navigationItems.filter(item => item.group === 'secondary');
 
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -40,9 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
   if (isLogin) return <>{children}</>;
   if (loading || !user) return <div className="app-loading"><Signal size={24} /><span>正在连接工作台</span></div>;
 
-  const activeHref = pathname.startsWith('/events/') ? '/radar' : pathname.startsWith('/factory/') ? '/production' : pathname;
-  const currentNav = [...primaryNav, ...secondaryNav].find(item => activeHref === item.href || activeHref.startsWith(`${item.href}/`));
-  const pageLabel = pathname.startsWith('/events/') ? '事件详情' : pathname.startsWith('/factory/') ? '内容工厂' : pathname === '/notifications' ? '通知设置' : currentNav?.label || '工作台';
+  const { current: currentNav, pageLabel } = resolveNavigation(pathname);
 
   async function logout() {
     if (loggingOut) return;
@@ -51,7 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
     catch { setLogoutError('退出失败，请重试。'); setLoggingOut(false); }
   }
 
-  function navLink(item: (typeof primaryNav)[number] | (typeof secondaryNav)[number]) {
+  function navLink(item: NavigationItem) {
     const Icon = item.icon;
     const active = currentNav?.href === item.href;
     return <Link key={item.href} href={item.href} className={cn('nav-item', active && 'active')} aria-current={active ? 'page' : undefined} title={item.label}>
@@ -62,7 +55,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return <div className="app-shell">
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <aside className="sidebar">
-      <Link href="/radar" className="brand" aria-label="SignalDesk 首页"><span className="brand-mark"><Signal size={20} aria-hidden="true" /></span><span><strong>SignalDesk</strong><small>选题 · 研究 · 制作</small></span></Link>
+      <Link href="/radar" className="brand" aria-label={`${siteConfig.name} 首页`}><span className="brand-mark"><Signal size={20} aria-hidden="true" /></span><span><strong>{siteConfig.name}</strong><small>{siteConfig.tagline}</small></span></Link>
       <p className="nav-group-label">工作台</p>
       <nav aria-label="主导航" className="main-nav">{primaryNav.map(navLink)}</nav>
       <div className="sidebar-footer">

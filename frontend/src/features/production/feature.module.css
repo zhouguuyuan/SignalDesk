@@ -1,0 +1,36 @@
+.page { min-width: 0; }
+.viewTabs { display: flex; flex-wrap: wrap; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+.viewTab { display: flex; align-items: center; gap: 8px; border: 0; border-bottom: 2px solid transparent; padding: 0 2px 13px; background: transparent; color: var(--muted); font-size: 14px; }
+.viewTab.active { color: var(--moss); border-bottom-color: var(--moss); font-weight: 650; }
+.attentionCount { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; font-size: 11px; color: var(--serious); background: var(--copper-soft); }
+.attentionEntry { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; text-align: left; padding: 14px 16px; margin-bottom: 22px; border: 1px solid #e5cbbf; border-radius: 9px; background: #fff9f5; color: var(--serious); font-size: 12px; }
+.attentionEntry strong, .attentionEntry small { display: block; }
+.attentionEntry small { margin-top: 3px; color: #82665b; }
+.view > .stat-note { margin: 6px 0 18px; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.tasksView .board { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.column { background: #edf2ee; border: 1px solid var(--line); border-radius: 11px; min-height: 300px; min-width: 0; padding: 10px; }
+.columnHeading { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 3px 3px 11px; }
+.columnHeading h3 { font-size: 12px; line-height: 1.6; margin: 0; }
+.count { color: var(--muted); background: #dce8df; border-radius: 99px; padding: 2px 7px; font-size: 10px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 12px; margin-bottom: 8px; box-shadow: 0 2px 8px rgba(25, 55, 43, .04); overflow-wrap: anywhere; }
+.card b { font-size: 13px; display: block; margin: 7px 0 4px; }
+.card p { color: var(--muted); font-size: 11px; margin: 0 0 10px; }
+.card small { color: var(--muted); font-size: 10px; }
+.card > a { color: var(--moss); font-size: 12px; }
+.cardFooter { display: flex; justify-content: space-between; color: #94a09b; font-size: 10px; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cardFooter span { display: inline-flex; align-items: center; gap: 4px; }
+.attentionColumn { border-color: #e0bbab; background: #f8eee7; }
+.taskAttention { border-color: #e5cbbf; }
+
+@media (max-width: 1080px) {
+  .board, .tasksView .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 780px) {
+  .board, .tasksView .board { grid-template-columns: 1fr; }
+  .column { min-height: 0; }
+  .attentionEntry { align-items: flex-start; }
+  .attentionEntry > span:last-child { flex: none; }
+  .card .button { min-height: 34px; font-size: 12px; }
+}

@@ -38,7 +38,7 @@ export type EventItem = {
   credibility?: string;
   entities?: string[];
   article_count?: number;
-  selection?: { version: string; topic_admitted: boolean; eligible: boolean; importance: number | null; category: string; reason: string };
+  selection?: { version: string; selection_strategy?: SelectionStrategy; categories?: string[]; topic_admitted: boolean; eligible: boolean; importance: number | null; category: string; reason: string };
   factors?: Record<string, number | null>;
   tags?: EventTag[];
   interest_score?: number | null;
@@ -109,7 +109,13 @@ export type ModelRoute = {
   json_schema?: boolean;
   thinking?: boolean;
 };
-export type TopicConfig = { id: string; name: string; include: string[]; exclude: string[]; query: string; source_ids: string[] | null; tags: string[]; minimum_importance: number };
+export type SelectionStrategy = 'ai_major' | 'keywords';
+export type TopicConfig = { id: string; name: string; selection_strategy: SelectionStrategy; categories: string[]; include: string[]; exclude: string[]; query: string; source_ids: string[] | null; tags: string[]; minimum_importance: number };
+export type PipelineCatalog = {
+  strategies: Array<{ id: SelectionStrategy; name: string; description: string; categories: Array<{ id: string; name: string }> }>;
+  topic_presets: Array<{ id: string; name: string; description: string; topic: TopicConfig }>;
+  adapters: Array<{ kind: string; name: string; aliases: string[]; supports_query: boolean; can_create: boolean }>;
+};
 export type StageOptions = Record<'research' | 'plan' | 'narration' | 'ppt' | 'scripts' | 'subtitles' | 'preview' | 'bundle' | 'tts' | 'video' | 'notify', boolean>;
 export type PipelineConfig = {
   schema_version: 1;

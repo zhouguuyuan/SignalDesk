@@ -1,0 +1,277 @@
+.root {
+  min-width: 0;
+}
+
+.headerDescription {
+  max-width: 680px;
+}
+
+.notice {
+  margin-bottom: 14px;
+}
+
+.sourceActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.providerList,
+.budgetList {
+  display: grid;
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 18px;
+}
+
+.settingsNav {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.settingsNav button {
+  border: 0;
+  text-align: left;
+  background: transparent;
+  padding: 10px 11px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settingsNav button.active {
+  background: var(--surface);
+  color: var(--moss);
+  font-weight: 600;
+}
+
+.settingRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  align-items: center;
+  padding: 14px 0;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.settingRow:last-child {
+  border-bottom: 0;
+}
+
+.settingRow strong {
+  font-size: 12px;
+  display: block;
+}
+
+.settingRow p {
+  color: var(--muted);
+  margin: 3px 0 0;
+  font-size: 11px;
+}
+
+.toggle {
+  width: 37px;
+  height: 21px;
+  padding: 2px;
+  border: 0;
+  border-radius: 99px;
+  background: #cdd7d1;
+}
+
+.toggle span {
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: white;
+  border-radius: 50%;
+  transition: .15s;
+}
+
+.toggle.toggleOn {
+  background: var(--moss);
+}
+
+.toggle.toggleOn span {
+  transform: translateX(16px);
+}
+
+.weightRow {
+  display: grid;
+  grid-template-columns: 145px 1fr 42px;
+  gap: 12px;
+  align-items: center;
+  margin: 13px 0;
+  font-size: 12px;
+}
+
+.range {
+  accent-color: var(--moss);
+  width: 100%;
+}
+
+.weightValue {
+  text-align: right;
+  color: var(--moss);
+  font-weight: 700;
+}
+
+.tagSettingsStack {
+  display: grid;
+  gap: 16px;
+}
+
+.preferenceGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  align-items: end;
+}
+
+.preferenceGrid .form-label {
+  margin: 0;
+}
+
+.preferenceGrid .form-label:first-child {
+  align-self: center;
+}
+
+.preferenceGrid .form-label small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.tagList {
+  display: grid;
+  gap: 0;
+}
+
+.tagRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, .8fr);
+  gap: 18px;
+  padding: 14px 0;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.tagRow:last-child {
+  border-bottom: 0;
+}
+
+.tagRow.tagRowBlocked {
+  opacity: .65;
+}
+
+.tagRowTitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.tagRowTitle code {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.tagRowMain p {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 5px 0;
+}
+
+.tagRowMain small {
+  color: #87948e;
+  font-size: 10px;
+}
+
+.tagSystem,
+.tagBlocked {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 99px;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+.tagSystem {
+  background: #eef1ef;
+  color: var(--muted);
+}
+
+.tagBlocked {
+  background: var(--copper-soft);
+  color: var(--serious);
+}
+
+.tagRowEditor {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.tagCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tagCreateForm {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.tagCreateForm .form-label {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .sourceActions {
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .settingsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsNav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .settingsNav button {
+    white-space: nowrap;
+    padding: 9px;
+  }
+
+  .preferenceGrid,
+  .tagCreateForm {
+    grid-template-columns: 1fr;
+  }
+
+  .tagRow {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .tagRowEditor {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tagRowEditor .tagCheck {
+    grid-column: 1 / 2;
+  }
+}

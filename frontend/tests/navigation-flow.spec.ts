@@ -42,8 +42,7 @@ test('手机导航有文字，事件保留状态，退出登录可操作', async
   await page.goto('/radar');
   await expect(page.getByRole('navigation', { name: '主导航', exact: true }).getByText('趋势雷达', { exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: '辅助导航' }).getByText('设置', { exact: true })).toBeVisible();
-  await expect(page.locator('.radar-table .status-badge')).toBeVisible();
-  await expect(page.locator('.radar-table .status-badge')).toHaveText('研究中');
+  await expect(page.getByRole('table').getByText('研究中', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
   await expectNoPageOverflow(page);
   await page.screenshot({ path: 'test-results/radar-populated-mobile.png', fullPage: true });
