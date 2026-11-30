@@ -43,6 +43,19 @@ SignalDesk 为小团队连接 **公开信息采集 → 主题与兴趣筛选 →
 
 > 截图来自 localhost 浏览器回归，使用可控测试接口（mock）展示布局，不是真实新闻或生产运行记录。节点“已配置”不等于任务已完成；缺模型、音频或程序会显示待配置/阻塞。
 
+## 我要改什么
+
+先按目标选择唯一入口，不要复制一份配置或导航：
+
+| 目标 | 先改哪里 | 输入 → 输出 | 最小验证 |
+| --- | --- | --- | --- |
+| 新增来源或 adapter | [`docs/customization.md`](docs/customization.md#1-新增来源或-adapter) → `backend/collectors/` | 公开 kind/URL/query → 标准采集结果与 catalog 元信息 | `uv run pytest -q tests/unit/test_collector_registry.py tests/unit/test_pipeline_catalog.py` |
+| 改主题策略或类别 | [`docs/customization.md`](docs/customization.md#2-修改主题策略或类别) → `backend/pipeline/config.py`、`config/topic-presets.yaml` | `ai_major`/`keywords` + categories → `get_pipeline_config().topic` | `uv run pytest -q tests/unit/test_pipeline_config.py tests/unit/test_topic_profiles.py tests/unit/test_pipeline_catalog.py` |
+| 改前端品牌、列或区块 | [`docs/customization.md`](docs/customization.md#3-修改前端品牌列或区块) → `frontend/src/config/`、`frontend/src/features/` | site/navigation/feature config → 薄路由装配的页面 | `npm --prefix frontend run typecheck` + 对应 mock E2E |
+| 改 PPT、口播或音频插件 | [`docs/customization.md`](docs/customization.md#4-修改-ppt口播插件) → `backend/plugins/`、`renderer/` | stage fixture + variant → 经宿主校验的文件或 ContentPlan | `uv run python -m scripts.stage_fixture --out storage/stage-input.json` + 对应 stage 命令 |
+
+每张卡都给出可直接粘贴给 fresh agent 的任务、保持不变的契约、准确验证和完成条件。提出新任务时使用 [GitHub 功能建议模板](https://github.com/zhouguuyuan/SignalDesk/issues/new?template=feature_request.yml)；先写模块、输入/输出和验收，再让 agent 改代码。安全问题不要公开提交，使用 `SECURITY.md` 的私密报告入口。
+
 ## 快速开始
 
 ### 路线 A：Docker Compose，自带数据库

@@ -50,6 +50,8 @@ jobs:
         run: uv run --frozen pytest -q tests/unit/test_preferences.py
       - name: 实例配置、首启与跨主题规则
         run: uv run --frozen pytest -q tests/unit/test_pipeline_config.py tests/unit/test_bootstrap.py tests/unit/test_topic_profiles.py
+      - name: 采集 adapter 与 pipeline catalog
+        run: uv run --frozen pytest -q tests/unit/test_collector_registry.py tests/unit/test_pipeline_catalog.py
       - name: 插件协议、可选输出与视频输入校验
         run: uv run --frozen pytest -q tests/unit/test_plugins.py tests/unit/test_optional_outputs.py tests/unit/test_video.py
       - name: 离线阶段调试入口
@@ -60,9 +62,17 @@ jobs:
         run: |
           npm --prefix renderer ci
           npm --prefix frontend ci
+      - name: 安装 Playwright Chromium
+        run: cd frontend && npx playwright install --with-deps chromium
       - name: PPT 渲染器离线测试
         run: node --test renderer/tests/layouts.test.mjs renderer/tests/export.test.mjs
       - name: 前端类型检查
         run: npm --prefix frontend run typecheck
       - name: 前端生产构建
         run: npm --prefix frontend run build
+      - name: 前端导航、雷达与工作流回归
+        run: cd frontend && npx playwright test tests/navigation-flow.spec.ts tests/radar-flow.spec.ts tests/workflow-flow.spec.ts --workers=1
+      - name: 前端内容工厂、兴趣与生产回归
+        run: cd frontend && npx playwright test tests/factory-actions.spec.ts tests/preferences-flow.spec.ts tests/production-flow.spec.ts --workers=1
+      - name: 前端媒体、展示配置与旧路由回归
+        run: cd frontend && npx playwright test tests/media-flow.spec.ts tests/feature-config.spec.ts tests/analytics-flow.spec.ts --workers=1

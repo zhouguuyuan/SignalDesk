@@ -1,0 +1,78 @@
+name: Bug 报告
+description: 报告一个公开、可复现的错误
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        只报告公开、可复现的错误。不要填写密码、token、访问 key、cookie、真实用户数据、私人地址或生产日志；安全问题请使用 SECURITY.md 的私密漏洞报告。
+  - type: dropdown
+    id: module
+    attributes:
+      label: 主要模块
+      options:
+        - 来源 / adapter
+        - 主题策略 / catalog
+        - 趋势雷达 / 事件详情
+        - 工作流 / 设置
+        - 生产看板 / 内容工厂
+        - PPT / 口播 / 音频插件
+        - API / 数据契约
+        - 文档 / CI
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 按顺序写公开输入、页面或命令，以及最小 fixture/mock。
+      placeholder: |-
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      description: 成功、空态或错误态应是什么；必要时引用模块契约路径。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 只粘贴脱敏的错误文本或可观察结果，不要粘贴秘密和私人地址。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境与验证
+      description: 写操作系统、公开版本/提交、使用的命令及实际结果；未运行的检查写明原因。
+      placeholder: |-
+        版本/提交：
+        命令：
+        结果：
+        未验证范围：
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: 影响范围与保持不变的边界
+      description: 可能涉及的路径、API/配置契约，以及事实、预算、权限、版本、SSRF 或周期/启停边界。
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我没有在此 issue 中包含秘密、私人地址、凭据或真实用户数据。
+          required: true
+        - label: 这不是安全漏洞报告；如是，我会使用 GitHub 私密漏洞报告。
+          required: true
+        - label: 我已使用最小公开 fixture/mock 复现，或说明了为什么无法提供。
+          required: true
