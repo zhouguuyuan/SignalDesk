@@ -1,3 +1,4 @@
+import re
 import secrets
 import time
 from collections import OrderedDict
@@ -6,8 +7,9 @@ from threading import BoundedSemaphore, Lock
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, delete
+from sqlalchemy.exc import IntegrityError
 from backend.db import db_session
 from backend.models import User, Session, now
 from backend.settings import get_settings
@@ -54,6 +56,47 @@ class Login(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class Registration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=100)
+    password: str = Field(min_length=12, max_length=1024)
+    registration_key: str = Field(min_length=1, max_length=1024, repr=False)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalize_username(cls, value):
+        if not isinstance(value, str):
+            return value
+        return value.strip()
+
+    @field_validator("username")
+    @classmethod
+    def valid_username(cls, value):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value):
+            raise ValueError("用户名只能使用小写 ASCII 字母、数字、下划线和连字符")
+        return value
+
+
+def _registration_open(settings=None) -> bool:
+    settings = settings or get_settings()
+    return bool(
+        getattr(settings, "registration_enabled", False)
+        and getattr(settings, "registration_key_hash", "")
+        and not getattr(settings, "shared_key_only", False)
+    )
+
+
+def _check_origin(request: Request, message: str = "请从本站提交") -> None:
+    origin = request.headers.get("origin")
+    settings = get_settings()
+    allowed_origins = {settings.public_url.rstrip("/"), f"https://{request.headers.get('host')}"}
+    if not settings.secure_cookies:
+        allowed_origins.add(f"http://{request.headers.get('host')}")
+    if origin and origin not in allowed_origins:
+        raise HTTPException(403, message)
+
+
 def public_user(user):
     return {"id": user.id, "username": "团队" if get_settings().shared_key_only else user.username, "role": user.role}
 
@@ -89,22 +132,109 @@ class KeyLogin(BaseModel):
     key: str = Field(min_length=1, max_length=1024, repr=False)
 
 
+@router.get("/options")
+def options():
+    settings = get_settings()
+    registration = _registration_open(settings)
+    return {
+        "login_mode": "key" if getattr(settings, "shared_key_only", False) and not registration else "account",
+        "registration_enabled": registration,
+    }
+
+
 @router.post("/login")
 def login(data: Login, request: Request, response: Response):
     if get_settings().shared_key_only:
         raise HTTPException(404, "请使用密钥入口")
+    _check_origin(request, "请从本站登录")
     return _login(data, request, response)
 
 
 @router.post("/key")
 def key_login(data: KeyLogin, request: Request, response: Response):
-    origin = request.headers.get("origin")
-    allowed_origins = {get_settings().public_url.rstrip('/'), f"https://{request.headers.get('host')}"}
-    if not get_settings().secure_cookies:
-        allowed_origins.add(f"http://{request.headers.get('host')}")
-    if origin and origin not in allowed_origins:
-        raise HTTPException(403, "请从本站输入密钥")
-    return _login(Login(username=get_settings().shared_key_username, password=data.key), request, response)
+    settings = get_settings()
+    if not settings.shared_key_only or getattr(settings, "registration_enabled", False):
+        raise HTTPException(404, "请使用账号登录")
+    _check_origin(request, "请从本站输入密钥")
+    return _login(Login(username=settings.shared_key_username, password=data.key), request, response)
+
+
+@router.post("/register", status_code=201)
+def register(data: Registration, request: Request, response: Response):
+    settings = get_settings()
+    if not getattr(settings, "registration_enabled", False):
+        raise HTTPException(404, "注册未开放")
+    if getattr(settings, "shared_key_only", False):
+        raise HTTPException(424, "注册配置与旧密钥模式冲突")
+    registration_key_hash = getattr(settings, "registration_key_hash", "")
+    if not registration_key_hash:
+        raise HTTPException(424, "注册缺少服务端注册码哈希配置")
+    _check_origin(request, "请从本站注册")
+    if secrets.compare_digest(data.password.encode("utf-8"), data.registration_key.encode("utf-8")):
+        raise HTTPException(422, "新密码不能使用注册码")
+
+    ip = request.client.host if request.client else "unknown"
+    at = time.monotonic()
+    _check_failure_limit(ip, at)
+    if not _hash_slot.acquire(blocking=False):
+        raise HTTPException(429, "注册校验繁忙，请稍后重试")
+    try:
+        with db_session() as session:
+            try:
+                valid_key = passwords.verify(registration_key_hash, data.registration_key)
+            except (VerificationError, InvalidHashError):
+                valid_key = False
+            if not valid_key:
+                _record_failure(ip, at)
+                raise HTTPException(401, "注册码不正确")
+
+            admin_hashes = session.scalars(
+                select(User.password_hash).where(User.role == "admin", User.active.is_(True))
+            )
+            for admin_hash in admin_hashes:
+                try:
+                    admin_uses_key = passwords.verify(admin_hash, data.registration_key)
+                except (VerificationError, InvalidHashError):
+                    admin_uses_key = False
+                if admin_uses_key:
+                    raise HTTPException(424, "注册码不能复用管理员登录密码，请先分离密码")
+
+            password_hash = passwords.hash(data.password)
+            try:
+                user = User(username=data.username, password_hash=password_hash, role="editor", active=True)
+                session.add(user)
+                session.flush()
+            except IntegrityError:
+                raise HTTPException(409, "用户名已存在") from None
+
+            with _failure_lock:
+                _failures.pop(ip, None)
+            return _issue_session(user, session, response)
+    finally:
+        _hash_slot.release()
+
+
+def _issue_session(user, session, response):
+    token, csrf = secrets.token_urlsafe(40), secrets.token_urlsafe(32)
+    session.execute(delete(Session).where(Session.expires_at <= now()))
+    session.add(
+        Session(
+            id=token,
+            user_id=user.id,
+            csrf_token=csrf,
+            expires_at=now() + timedelta(hours=get_settings().session_hours),
+        )
+    )
+    response.set_cookie(
+        "signaldesk_session",
+        token,
+        httponly=True,
+        secure=get_settings().secure_cookies,
+        samesite="lax",
+        path="/",
+        max_age=get_settings().session_hours * 3600,
+    )
+    return {"user": public_user(user), "csrf_token": csrf}
 
 
 def _login(data: Login, request: Request, response: Response):
@@ -125,26 +255,7 @@ def _login(data: Login, request: Request, response: Response):
                 raise HTTPException(401, "密钥不正确" if get_settings().shared_key_only else "用户名或密码不正确")
             with _failure_lock:
                 _failures.pop(ip, None)
-            token, csrf = secrets.token_urlsafe(40), secrets.token_urlsafe(32)
-            session.execute(delete(Session).where(Session.expires_at <= now()))
-            session.add(
-                Session(
-                    id=token,
-                    user_id=user.id,
-                    csrf_token=csrf,
-                    expires_at=now() + timedelta(hours=get_settings().session_hours),
-                )
-            )
-            response.set_cookie(
-                "signaldesk_session",
-                token,
-                httponly=True,
-                secure=get_settings().secure_cookies,
-                samesite="lax",
-                path="/",
-                max_age=get_settings().session_hours * 3600,
-            )
-            return {"user": public_user(user), "csrf_token": csrf}
+            return _issue_session(user, session, response)
     finally:
         _hash_slot.release()
 

@@ -60,7 +60,7 @@ def test_notify_view_then_three_member_claim(postgres, monkeypatch):
         monkeypatch.setenv('SIGNALDESK_NOTIFICATION_CHANNEL', 'ntfy')
         get_settings.cache_clear()
         with db_session() as session:
-            event = Event(title='固定测试事件，非真实新闻', score=90, score_coverage=.75, credibility='official')
+            event = Event(title='OpenAI introduces GPT-7', summary='固定测试夹具，非真实新闻', score=90, score_coverage=.75, credibility='official')
             session.add(event)
             session.flush()
             eid = event.id

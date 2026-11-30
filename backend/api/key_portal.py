@@ -1,11 +1,14 @@
-"""ntfy 的仅密钥入口；复用 AMI 会话，不向客户端发放 ntfy 程序凭据。"""
+"""ntfy 的私有登录入口；复用 AMI 会话，不向客户端发放程序凭据。"""
+import html
 import re
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response as ApiResponse
+from pydantic import BaseModel, Field
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from backend.api.auth import current_user
+from backend.api.auth import KeyLogin, Login, current_user, key_login, login
+from backend.api import auth
 
 router = APIRouter(prefix="/api/auth/ntfy")
 
@@ -16,9 +19,39 @@ document.getElementById('form').addEventListener('submit',async e=>{e.preventDef
 </script></body></html>"""
 
 
+ACCOUNT_PAGE = PAGE.split("</style>", 1)[0] + """</style></head><body><main><span class="tag">团队私有通知</span><h1>登录通知中心</h1><p>使用工作台账号登录。注册码只用于创建账号，不作为登录密码。</p><form id="form"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" maxlength="100" required autofocus><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required><button id="submit" type="submit">进入通知中心</button><p id="error" role="alert"></p></form>__REGISTER_LINK__</main><script>
+ document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const button=document.getElementById('submit'),error=document.getElementById('error');button.disabled=true;error.textContent='';try{const r=await fetch('/_key/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:document.getElementById('username').value,password:document.getElementById('password').value})});if(!r.ok){error.textContent=r.status===429?'验证繁忙，请稍后重试。':'用户名或密码不正确，请重试。';return}document.getElementById('password').value='';location.replace('/signaldesk')}catch{error.textContent='暂时无法连接，请稍后重试。'}finally{button.disabled=false}});
+ </script></body></html>"""
+
+
 @router.get("/page")
 def page():
-    return HTMLResponse(PAGE, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+    cfg = auth.get_settings()
+    content = PAGE
+    if not cfg.shared_key_only:
+        register_link = ""
+        if getattr(cfg, "registration_enabled", False) and getattr(cfg, "registration_key_hash", ""):
+            target = html.escape(cfg.public_url.rstrip("/") + "/login?register=1", quote=True)
+            register_link = f'<p><a href="{target}">凭密钥注册工作台账号</a></p>'
+        content = ACCOUNT_PAGE.replace("__REGISTER_LINK__", register_link)
+    return HTMLResponse(content, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+
+class PortalLogin(BaseModel):
+    username: str | None = Field(default=None, max_length=100)
+    password: str | None = Field(default=None, max_length=1024, repr=False)
+    key: str | None = Field(default=None, max_length=1024, repr=False)
+
+
+@router.post("/login")
+def portal_login(data: PortalLogin, request: Request, response: ApiResponse):
+    if auth.get_settings().shared_key_only:
+        if not data.key:
+            raise HTTPException(422, "请输入访问密钥")
+        return key_login(KeyLogin(key=data.key), request, response)
+    if not data.username or not data.password:
+        raise HTTPException(422, "请输入用户名和密码")
+    return login(Login(username=data.username, password=data.password), request, response)
 
 
 def credentialed_manifest(html: str) -> str:

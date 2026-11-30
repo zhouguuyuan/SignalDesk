@@ -1,4 +1,4 @@
-version: scoring-v1
+version: scoring-v2-ai-major
 weights:
   relevance: 0.15
   importance: 0.20
@@ -8,8 +8,19 @@ weights:
   virality: 0.10
   producibility: 0.05
 thresholds:
-  high: 85
+  high: 90
   medium: 70
   low: 50
 coverage: 0.5
 # 热度无历史校准时保持 null；国内缺失不按零计算。
+selection:
+  version: ai-major-v1
+  min_importance: 80
+  notify_score: 90
+  notify_coverage: 0.5
+  official_major_importance: 90
+  official_major_coverage: 0.45
+preferences:
+  enabled: true
+  threshold: 0.85
+  exploration_rate: 0.1

@@ -29,6 +29,7 @@ from backend.collectors.http import HttpFetchError
 from backend.jobs import queue
 from backend.contracts import ContentPlan, ResearchReport, NotConfigured, BudgetExceeded
 from backend.settings import get_settings
+from backend.pipeline.config import CURRENT_RUN, RunSpec, get_pipeline_config
 
 log = logging.getLogger("signaldesk.worker")
 
@@ -87,15 +88,34 @@ def cleanup_render_files(stage: Path, final: Path, task: dict, plan_id: str) -> 
 
 async def perform(task):
     kind, payload, event_id = task["kind"], task["payload"], task["event_id"]
+    CURRENT_RUN.set(payload.get("run_spec"))
+    spec = RunSpec.model_validate(payload.get("run_spec") or {})
     if kind == "collect":
         from backend.events.service import collect_and_ingest
 
         return await collect_and_ingest(payload["source_id"]), None, None
     if kind in ("notify", "ntfy"):
+        if not get_pipeline_config().stages.notify:
+            raise ObsoleteInput("通知阶段已停用，不发送排队通知")
         event, articles = event_articles(event_id)
         revision = payload["revision"]
-        if event.revision != revision or event.status in ("archived", "published"):
-            raise ObsoleteInput("通知已过期或选题已结束，不发送旧事件")
+        if event.revision != revision or event.owner_id or event.status in ("archived", "claimed", "researching", "producing", "ready", "published"):
+            raise ObsoleteInput("通知已过期或选题已被认领/结束，不发送旧事件")
+        from backend.scoring.selection import assess_selection, notification_allowed
+
+        selection = assess_selection(event.title, event.summary)
+        scored = {"score": event.score, "coverage": event.score_coverage, "factors": event.factors}
+        if not notification_allowed(selection, scored, event.credibility):
+            raise ObsoleteInput("当前 AI 主题/重大价值或通知证据不足，不发送旧通知")
+        from backend.models import EventTag
+        from backend.preferences.service import classify, event_summaries, load_tags, set_event_tags
+
+        with db_session() as session:
+            if session.scalar(select(EventTag.tag_id).where(EventTag.event_id == event_id).limit(1)) is None:
+                set_event_tags(session, event_id, classify(event.title, event.summary, load_tags(session)))
+            interest = event_summaries(session, [event_id])[event_id]
+        if not interest["interest_allowed"]:
+            raise ObsoleteInput("团队兴趣已变化，不发送旧通知：" + interest["interest_reason"])
         channel = "ntfy" if kind == "ntfy" else get_settings().notification_channel
         if channel == "feishu":
             from backend.notifications.feishu import notify
@@ -119,6 +139,8 @@ async def perform(task):
 
         return result, applied, None
     if kind == "research":
+        if not spec.stages.research:
+            raise ObsoleteInput("此工作流未启用研究阶段")
         from backend.research.workflows import build_report
 
         event, articles = event_articles(event_id)
@@ -156,12 +178,16 @@ async def perform(task):
                 project = ContentProject(event_id=event_id)
                 session.add(project)
             project.report_id = record.id
+            project.run_spec = payload.get("run_spec") or {}
             event.event_type = report.event_type
             event.status = "producing"
-            queue.enqueue(session, "plan", {"report_id": record.id}, f"plan:{record.id}", event_id)
+            if spec.stages.plan:
+                queue.enqueue(session, "plan", {"report_id": record.id, "run_spec": payload.get("run_spec")}, f"plan:{record.id}", event_id)
 
         return {"confirmed_facts": len(report.confirmed_facts), "sources": len(report.sources)}, applied, None
     if kind == "plan":
+        if not spec.stages.plan:
+            raise ObsoleteInput("此工作流未启用内容计划")
         from backend.content.planner import build_plan
 
         with db_session() as session:
@@ -170,6 +196,13 @@ async def perform(task):
                 raise ValueError("研究报告不存在")
             report = ResearchReport.model_validate(record.data)
         plan = ContentPlan.model_validate(await build_plan(report, record.id))
+        if spec.stages.narration:
+            from backend.pipeline.narration import rewrite_narration
+            if spec.plugins.get("narration", "builtin") == "builtin":
+                plan = await rewrite_narration(plan, report, spec.prompts.get("narration", ""))
+            else:
+                from backend.plugins import rewrite_narration as plugin_narration
+                plan = plugin_narration(spec.plugins["narration"], plan, report, spec.prompts.get("narration", ""))
         from backend.api.main import validate_plan
 
         validate_plan(plan, report)
@@ -187,25 +220,36 @@ async def perform(task):
             session.add(snapshot)
             session.flush()
             project.current_version = version
-            queue.enqueue(
-                session, "render", {"plan_version_id": snapshot.id}, f"render:{snapshot.id}", event_id
-            )
+            if any(getattr(spec.stages, key) for key in ("ppt", "scripts", "subtitles", "bundle", "tts", "video")):
+                queue.enqueue(session, "render", {"plan_version_id": snapshot.id, "run_spec": payload.get("run_spec")},
+                              f"render:{snapshot.id}:config:{spec.revision}", event_id)
 
         return {"title": plan.title}, applied, None
-    if kind in ("render", "regenerate"):
+    if kind in ("render", "regenerate", "narration"):
         with db_session() as session:
             snapshot = session.get(ContentPlanVersion, payload["plan_version_id"])
             if not snapshot:
                 raise ValueError("内容版本不存在")
+            if kind == "render":
+                project = session.get(ContentProject, snapshot.project_id)
+                if not project or project.current_version != snapshot.version:
+                    raise ObsoleteInput("计划已更新，旧渲染不再执行")
             plan = ContentPlan.model_validate(snapshot.data)
             record = session.get(ResearchReportRecord, plan.report_id)
             report = ResearchReport.model_validate(record.data)
-        if kind == "regenerate":
-            from backend.content.planner import regenerate_scene
-
-            regenerated = await regenerate_scene(
-                plan, report, payload["variant"], payload["scene_id"], payload["instruction"]
-            )
+        if kind in ("regenerate", "narration"):
+            if kind == "narration":
+                from backend.pipeline.narration import rewrite_narration
+                if spec.plugins.get("narration", "builtin") == "builtin":
+                    regenerated = await rewrite_narration(plan, report, payload["instruction"], payload["variant"], payload["scene_id"])
+                else:
+                    from backend.plugins import rewrite_narration as plugin_narration
+                    regenerated = plugin_narration(spec.plugins["narration"], plan, report, payload["instruction"])
+            else:
+                from backend.content.planner import regenerate_scene
+                regenerated = await regenerate_scene(
+                    plan, report, payload["variant"], payload["scene_id"], payload["instruction"]
+                )
             regenerated = ContentPlan.model_validate(regenerated)
             from backend.api.main import validate_plan
 
@@ -227,7 +271,11 @@ async def perform(task):
                 session.add(new)
                 session.flush()
                 project.current_version = version
-                queue.enqueue(session, "render", {"plan_version_id": new.id}, f"render:{new.id}", event_id)
+                project.run_spec = payload.get("run_spec") or project.run_spec
+                # 独立口播重写只产生新计划，不隐式重跑 PPT 或其他模型。
+                if kind == "regenerate" and any(getattr(spec.stages, key) for key in ("ppt", "scripts", "subtitles", "bundle", "tts", "video")):
+                    queue.enqueue(session, "render", {"plan_version_id": new.id, "run_spec": payload.get("run_spec")},
+                                  f"render:{new.id}:config:{spec.revision}", event_id)
 
             return {"updated_scene": payload["scene_id"]}, applied, None
         from backend.content.exporter import export_bundle
@@ -241,7 +289,26 @@ async def perform(task):
         (root / "staging").mkdir(parents=True, exist_ok=True)
         stage = Path(tempfile.mkdtemp(prefix=task["id"] + "-", dir=root / "staging"))
         try:
-            files = await export_bundle(plan, report, stage)
+            if payload.get("run_spec"):
+                if spec.stages.video and "video-compose" not in get_pipeline_config().installed_plugins:
+                    raise NotConfigured("视频插件已卸载；请修改工作流或重新安装")
+                if spec.stages.video and not spec.audio_media_id and not spec.stages.tts:
+                    raise NotConfigured("视频需要上传音频或显式启用 TTS；不会运行已关闭的配音阶段")
+                outputs = [key for key in ("ppt", "scripts", "subtitles", "preview", "bundle", "video") if getattr(spec.stages, key)]
+                if spec.stages.tts:
+                    outputs.append("audio")
+                options = {"outputs": outputs, "plugins": spec.plugins, "instruction": spec.prompts.get("ppt", "")}
+                if spec.audio_media_id:
+                    media_root = root / "media" / spec.audio_media_id
+                    metadata = json.loads((media_root / "metadata.json").read_text())
+                    media_path = Path(metadata["path"]).resolve()
+                    if metadata.get("event_id") != event_id or not media_path.is_relative_to(media_root.resolve()) or not media_path.is_file():
+                        raise ValueError("音频必须来自当前事件的合法上传")
+                    options["audio_path"] = str(media_path)
+                files = await export_bundle(plan, report, stage, options=options)
+            else:
+                files = await export_bundle(plan, report, stage)
+                outputs = ["ppt", "scripts", "subtitles", "preview", "bundle"]
             seen = set()
             for item in files:
                 path = Path(item["path"]).resolve()
@@ -278,7 +345,7 @@ async def perform(task):
                     )
                 session.get(Event, event_id).status = "ready"
 
-            return {"files": len(files), "plan_version": snapshot.version}, applied, lambda: cleanup_render_files(stage, final, task, snapshot.id)
+            return {"files": len(files), "plan_version": snapshot.version, "outputs": outputs}, applied, lambda: cleanup_render_files(stage, final, task, snapshot.id)
         except BaseException:
             # wait_for 取消也必须回收本次尚未发布的暂存文件。
             if stage.exists():

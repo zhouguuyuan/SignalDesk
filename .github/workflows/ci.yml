@@ -44,6 +44,18 @@ jobs:
         run: uv run --frozen pytest -q tests/unit/test_key_access.py tests/unit/test_visual_contract.py tests/unit/test_deployed_resume.py
       - name: 公开脚本、部署模板与 Web Push 边界测试
         run: uv run --frozen pytest -q tests/unit/test_public_script_inputs.py tests/unit/test_deploy_templates.py tests/unit/test_webpush_access.py
+      - name: AI 选题准入与评分回归
+        run: uv run --frozen pytest -q tests/unit/test_selection.py tests/unit/test_scoring.py tests/unit/test_ingestion.py
+      - name: 标签分类与共享兴趣学习
+        run: uv run --frozen pytest -q tests/unit/test_preferences.py
+      - name: 实例配置、首启与跨主题规则
+        run: uv run --frozen pytest -q tests/unit/test_pipeline_config.py tests/unit/test_bootstrap.py tests/unit/test_topic_profiles.py
+      - name: 插件协议、可选输出与视频输入校验
+        run: uv run --frozen pytest -q tests/unit/test_plugins.py tests/unit/test_optional_outputs.py tests/unit/test_video.py
+      - name: 离线阶段调试入口
+        run: |
+          uv run --frozen python -m scripts.stage_fixture --out storage/ci-stage-input.json
+          uv run --frozen python -m backend.cli stage run export --input storage/ci-stage-input.json --out storage/ci-stage-output --outputs scripts,subtitles
       - name: 安装锁定 Node 依赖
         run: |
           npm --prefix renderer ci

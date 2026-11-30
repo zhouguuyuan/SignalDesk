@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import String, Text, DateTime, Float, Integer, Boolean, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import String, Text, DateTime, Float, Integer, Boolean, ForeignKey, UniqueConstraint, Index, CheckConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from pgvector.sqlalchemy import Vector
@@ -73,6 +73,7 @@ class Event(Base):
     score: Mapped[float | None] = mapped_column(Float)
     score_coverage: Mapped[float] = mapped_column(Float, default=0)
     factors: Mapped[dict] = mapped_column(JSONB, default=dict)
+    selection: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     credibility: Mapped[str] = mapped_column(String(30), default="unconfirmed")
     entities: Mapped[list] = mapped_column(JSONB, default=list)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
@@ -117,6 +118,48 @@ class Session(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Tag(Base):
+    __tablename__ = "tags"
+    __table_args__ = (
+        CheckConstraint("base_weight >= 0 AND base_weight <= 10", name="ck_tags_base_weight"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text, default="")
+    aliases: Mapped[list] = mapped_column(JSONB, default=list)
+    base_weight: Mapped[float] = mapped_column(Float, default=1.0)
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class EventTag(Base):
+    __tablename__ = "event_tags"
+    __table_args__ = (
+        CheckConstraint("share >= 0 AND share <= 1", name="ck_event_tags_share"),
+        Index("ix_event_tags_tag_id", "tag_id"),
+    )
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[str] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True)
+    share: Mapped[float] = mapped_column(Float, default=1.0)
+
+
+class EventFeedback(Base):
+    __tablename__ = "event_feedback"
+    __table_args__ = (
+        UniqueConstraint("user_id", "event_id", name="uq_event_feedback_user_event"),
+        CheckConstraint("value IN (-1, 0, 1)", name="ck_event_feedback_value"),
+        Index("ix_event_feedback_event_id", "event_id"),
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (Index("ix_jobs_ready", "status", "run_after"),)
@@ -155,6 +198,7 @@ class ContentProject(Base):
     event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), unique=True)
     report_id: Mapped[str | None] = mapped_column(ForeignKey("research_reports.id"))
     current_version: Mapped[int] = mapped_column(Integer, default=0)
+    run_spec: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -216,6 +260,8 @@ class ModelCall(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     billing_mode: Mapped[str] = mapped_column(String(30), default="metered", server_default="metered")
     requested_model: Mapped[str | None] = mapped_column(Text)
+    route_profile: Mapped[str | None] = mapped_column(String(80))
+    route_revision: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     provider: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)

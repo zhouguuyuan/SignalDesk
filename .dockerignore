@@ -5,6 +5,11 @@
 **/node_modules
 **/.next
 storage
+instance
+instance.json
+admin-password
+plugins.local.json
+cache
 .git
 .claude
 .omc

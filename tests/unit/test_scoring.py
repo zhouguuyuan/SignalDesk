@@ -72,7 +72,9 @@ def test_verified_high_score_can_notify_without_official_breaking():
         )
     }
     factors["momentum_samples"] = 3
-    result = score_event(factors, "verified")
+    from backend.scoring.selection import assess_selection
+
+    result = score_event(factors, "verified", selection=assess_selection("OpenAI introduces GPT-7"))
     assert result["notify"] is True
     # 评分器只判断通知条件；实际送达状态由 Worker 更新。
     assert result["status"] == "candidate"

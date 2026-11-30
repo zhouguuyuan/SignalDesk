@@ -26,8 +26,11 @@ from backend.models import (
     now,
     uid,
 )
-from backend.scoring.ranker import score_event
-from backend.scoring.signals import calibrated_virality, information_gap, momentum, relevance, timeliness
+from backend.pipeline.config import get_pipeline_config
+from backend.pipeline.topics import active_topic, source_query
+from backend.scoring.ranker import load_scoring_config, score_event
+from backend.scoring.selection import assess_selection
+from backend.scoring.signals import calibrated_virality, information_gap, momentum, timeliness
 from .cluster import choose_event
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,23 +63,6 @@ def _material_content_change(old_title: str, old_content: str, new_title: str, n
     if old_text == new_text:
         return False
     return SequenceMatcher(None, old_text, new_text).ratio() < 0.97
-
-
-def _is_official_breaking(title: str, options: dict[str, Any]) -> bool:
-    if not options.get("official_breaking"):
-        return False
-    keywords = options.get("official_breaking_keywords") or [
-        "launch",
-        "release",
-        "introduc",
-        "announce",
-        "发布",
-        "推出",
-        "上线",
-        "重大",
-    ]
-    lowered = title.lower()
-    return any(str(keyword).lower() in lowered for keyword in keywords)
 
 
 def _load_entity_aliases() -> list[tuple[str, list[str]]]:
@@ -357,6 +343,12 @@ async def _semantic_score_status(
 async def _embedding_for_status(article: ArticleInput) -> tuple[list[float] | None, str | None, str | None]:
     """尝试语义匹配；未配置或预算不足只标记未知，不阻断采集。"""
     try:
+        # 新实例默认只配置文本聊天路由；只有显式 embedding 路由才允许
+        # 进入 embed_text，避免误用聊天模型生成向量。旧部署继续沿用
+        # settings/config/models.yaml 的兼容路径。
+        from backend.pipeline.config import instance_path, resolve_route
+        if instance_path().exists():
+            resolve_route("embedding", enforce_billing=False)
         from backend.llm.client import embed_text
 
         vector, model = await embed_text(article.title + "\n" + article.content[:4000])
@@ -400,6 +392,29 @@ async def collect_and_ingest(source_id: str) -> dict:
             dict(source.cursor or {}),
             source.official,
         )
+    pipeline_config = get_pipeline_config()
+    profile = active_topic(pipeline_config)
+    notify_enabled = bool(pipeline_config.stages.notify)
+    if profile.source_ids is not None and source_id not in profile.source_ids:
+        return {
+            "source_id": source_id,
+            "status": "filtered",
+            "skipped": True,
+            "reason": "source_not_in_active_topic",
+            "skip_reason": "source_not_in_active_topic",
+            "topic_id": profile.id,
+            "articles": 0,
+            "created": 0,
+            "updated": 0,
+            "deduplicated": 0,
+            "notifications": [],
+            "filtered": 0,
+            "filtered_reasons": {"source_not_in_active_topic": 1},
+        }
+    configured_query = source_query(profile)
+    if configured_query:
+        # 仅支持查询参数的 adapter 消费该值；AI 未配置时保留各 adapter 的旧默认。
+        options["query"] = configured_query
     if kind == "x":
         raise NotConfigured("收费 X API 未授权；本系统当前仅使用免费公开来源")
     try:
@@ -415,15 +430,36 @@ async def collect_and_ingest(source_id: str) -> dict:
     prepared: list[tuple[ArticleInput, str, list[str], str | None, list[float] | None, str | None]] = []
     semantic_warnings: set[str] = set()
     semantic_scores: dict[str, dict[str, float]] = {}
+    selection_config = load_scoring_config()
+    from backend.preferences.service import load_tags, classify, evaluate_interest, set_event_tags
+    from backend.models import EventTag
+
+    with db_session() as session:
+        tags = load_tags(session)
+    filtered_reasons: dict[str, int] = {}
     for input_article in result.articles:
         content_hash = _hash_content(input_article)
         known_url = known.get(f"url:{input_article.url}")
         known_hash = known.get(f"hash:{content_hash}")
+        admission = assess_selection(input_article.title, input_article.content, config=selection_config)
+        # 历史文章即使不再属于活动 profile，也必须保留新的观测与去重链路；
+        # 只有没有任何已有证据的新候选才在模型前被主题规则过滤。
+        if not admission["topic_admitted"] and not (known_url or known_hash):
+            reason = admission["reason"]
+            filtered_reasons[reason] = filtered_reasons.get(reason, 0) + 1
+            continue
+        tag_ids = classify(input_article.title, input_article.content, tags)
+        interest = evaluate_interest(tag_ids, tags, input_article.url, selection_config["preferences"])
+        # 已保存的证据仍更新观测，不因兴趣变化删掉历史；新候选在推理前过滤。
+        if not interest["interest_allowed"] and not (known_url or known_hash):
+            reason = interest["interest_reason"]
+            filtered_reasons[reason] = filtered_reasons.get(reason, 0) + 1
+            continue
         article_entities = _entities(input_article, {"entities": options.get("entities", [])})
         article_input = input_article.model_copy(update={"entities": article_entities})
         # URL 和正文精确去重必须先于任何收费模型调用。
-        skip_model = (known_url and known_url[0] == content_hash) or known_hash is not None
-        if not skip_model:
+        skip_model = (known_url and known_url[0] == content_hash) or known_hash is not None or not interest["interest_allowed"]
+        if not skip_model and admission["eligible"]:
             editorial_scores, editorial_warning = await _semantic_score_status(article_input, options)
             if editorial_scores:
                 semantic_scores[input_article.url] = editorial_scores
@@ -431,9 +467,9 @@ async def collect_and_ingest(source_id: str) -> dict:
                 semantic_warnings.add(editorial_warning)
         # 完全重复项不付 embedding 费用；首条新文章即使候选为空也生成向量。
         semantic_warning = None
-        if skip_model:
+        if skip_model or not admission["eligible"]:
             embedding, embedding_model = None, None
-            event_id = (known_url or known_hash)[1]
+            event_id = (known_url or known_hash)[1] if skip_model else None
         else:
             embedding, embedding_model, semantic_warning = await _embedding_for_status(article_input)
             if semantic_warning:
@@ -470,7 +506,21 @@ async def collect_and_ingest(source_id: str) -> dict:
         if source is None:
             raise ValueError(f"来源在采集期间被删除: {source_id}")
         collected_cursor = dict(source.cursor or {})
+        latest_policy = load_scoring_config()["preferences"]
+        latest_tags = load_tags(session)
         for input_article, content_hash, article_entities, event_id, embedding, embedding_model in prepared:
+            # 网络/模型阶段收到的反馈也要生效；已知文章仍保留原始观测。
+            tag_ids = classify(input_article.title, input_article.content, latest_tags)
+            current_interest = evaluate_interest(tag_ids, latest_tags, input_article.url, latest_policy)
+            if not current_interest["interest_allowed"]:
+                # prepared 阶段把新项也加入 known，故用数据库判断是否真是既有证据。
+                stored = session.scalar(select(Article.id).where(
+                    ((Article.source_id == source_id) & (Article.url == input_article.url)) |
+                    (Article.content_hash == content_hash)))
+                if stored is None:
+                    reason = current_interest["interest_reason"]
+                    filtered_reasons[reason] = filtered_reasons.get(reason, 0) + 1
+                    continue
             existing_url = session.scalar(
                 select(Article).where(Article.source_id == source_id, Article.url == input_article.url)
             )
@@ -558,15 +608,26 @@ async def collect_and_ingest(source_id: str) -> dict:
                     )
                 )
 
+            saved_tag_ids = list(session.scalars(select(EventTag.tag_id).where(EventTag.event_id == event.id)))
+            # 完全重复观测不覆盖成员手工归类；新证据才扩充事件标签。
+            if not saved_tag_ids or not exact_duplicate:
+                set_event_tags(session, event.id, tag_ids, merge=not is_new_event)
+                saved_tag_ids = list(session.scalars(select(EventTag.tag_id).where(EventTag.event_id == event.id)))
+            session.flush()
+            interest_key = session.scalar(select(func.min(Article.url)).join(
+                EventArticle, EventArticle.article_id == Article.id).where(EventArticle.event_id == event.id)) or event.id
+            current_interest = evaluate_interest(saved_tag_ids, latest_tags, interest_key, latest_policy)
+
             factors = dict(options.get("factors", {}))
             for name, value in semantic_scores.get(input_article.url, {}).items():
                 factors.setdefault(name, value)
-            factors.setdefault(
-                "relevance",
-                relevance(
-                    input_article.title, input_article.content, article_entities, options.get("keywords", [])
-                ),
-            )
+            previous_scored_version = (event.selection or {}).get("scored_version")
+            selection = assess_selection(event.title, event.summary, config=selection_config)
+            selection["scored_version"] = selection["version"]
+            event.selection = selection
+            # 规则评分是可解释的编辑判断，不是互动量或热度；配置/语义分不得绕过主题。
+            factors["relevance"] = 100.0 if selection["topic_admitted"] else None
+            factors["importance"] = selection["importance"]
             factors.setdefault("timeliness", timeliness(event.first_seen_at))
             # 仅使用同一来源文章的真实样本；不能混入其他平台的互动量，
             # 也不能把同次观测的事件快照当作第二次采样。
@@ -589,7 +650,7 @@ async def collect_and_ingest(source_id: str) -> dict:
             scored = score_event(
                 factors,
                 event.credibility,
-                official_breaking=official and _is_official_breaking(input_article.title, options),
+                selection=selection,
             )
             event.score = scored["score"]
             event.score_coverage = scored["coverage"]
@@ -615,10 +676,12 @@ async def collect_and_ingest(source_id: str) -> dict:
                 )
             )
             high_threshold = float(scored.get("high_threshold", 85))
-            crossed_threshold = (
+            # 更换编辑规则本身不算新闻进展，不为未改变的历史内容补通知。
+            crossed_threshold = previous_scored_version == selection["version"] and ((
                 previous_score is None and scored["score"] is not None and scored["score"] >= high_threshold
-            ) or (previous_score is not None and previous_score < high_threshold <= (scored["score"] or 0))
-            should_notify = bool(scored["notify"] and (is_new_event or revision_changed or crossed_threshold))
+            ) or (previous_score is not None and previous_score < high_threshold <= (scored["score"] or 0)))
+            should_notify = bool(notify_enabled and scored["notify"] and current_interest["interest_allowed"]
+                                 and (is_new_event or revision_changed or crossed_threshold))
             if should_notify:
                 job_id = _queue_notify(session, event.id, event.revision)
                 if job_id:
@@ -637,6 +700,8 @@ async def collect_and_ingest(source_id: str) -> dict:
         "updated": updated,
         "deduplicated": deduplicated,
         "notifications": notifications,
+        "filtered": sum(filtered_reasons.values()),
+        "filtered_reasons": filtered_reasons,
     }
     if semantic_warnings:
         response["warnings"] = sorted(semantic_warnings)

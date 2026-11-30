@@ -28,8 +28,8 @@ async def test_ingestion_persists_real_interaction_observations(postgres, monkey
             articles=[
                 ArticleInput(
                     url="https://example.test/story",
-                    title="A story",
-                    content="body",
+                    title="AI 推理模型研究取得重大突破",
+                    content="论文提供可复现基准评测。固定互动夹具。",
                     metrics={"likes": next(counts)},
                 )
             ],

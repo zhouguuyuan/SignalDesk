@@ -11,7 +11,7 @@
         reverse_proxy 127.0.0.1:8188
     }
     handle /_key/login {
-        rewrite * /api/auth/key
+        rewrite * /api/auth/ntfy/login
         reverse_proxy 127.0.0.1:8188
     }
     handle {
@@ -21,7 +21,7 @@
             }
             # 原生账号/token API 不属于只读网页，禁止取出内部程序凭据。
             @account path /v1/account /v1/account/*
-            respond @account "网页仅使用密钥会话" 404
+            respond @account "网页仅使用工作台会话" 404
             # 仅修补原生 HTML 的 manifest 凭据模式；清单、图标和消息仍全部检查 Session。
             @document {
                 path / /app /settings /signaldesk

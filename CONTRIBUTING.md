@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢参与 SignalDesk。项目当前按三人小团队协作设计，但不把姓名、账号或固定角色写进仓库；成员邀请和 GitHub 权限由仓库维护者另行处理。
+感谢参与 SignalDesk。项目面向可自行部署的小团队，不限制三人、固定行业或角色。成员邀请和 GitHub 权限由仓库维护者另行处理；GitHub 协作者权限与工作台账号是两回事。
 
 ## 开始前
 
@@ -17,7 +17,7 @@ feature/scene-editor
 fix/export-contract
 ```
 
-## 三人协作方式
+## 按模块协作
 
 可以按数据与模型、渲染与前端、集成与质量三个方向分工；这只是减少冲突的建议，不是新的角色门禁。开始工作前在 issue 或 PR 中写清楚要改的文件和契约影响，尽量让一项改动有一个明确的主要负责人。
 
@@ -25,6 +25,16 @@ fix/export-contract
 - 改内容计划、口播、PPT 或素材包：同步检查 `backend/contracts.py`、`backend/content/`、`renderer/` 和 fixture。
 - 改工作台：同步检查 `frontend/src/app/`、`frontend/src/lib/`、API 返回类型和空态/错误态。
 - 改共享契约或迁移：在 PR 中说明兼容性、版本锁和回滚方式，避免与其他人的并行编辑互相覆盖。
+
+口播/PPT 开发者先按 [独立调试](docs/plugins.md) 生成 fixture 并重放自己负责的阶段；不需要生产 key 或启动采集。可以替换 prompt、renderer 或登记可信命令插件，只要保持 [契约](docs/implementation-contract.md)，无需重写整条链路。
+
+### 已获仓库权限但仍不能 push？
+
+1. 在 GitHub 接受邀请；维护者发出邀请不等于账号已接受。
+2. `gh auth status` 核对当前登录账号，`git remote -v` 核对仓库；不要把 token 或私有 remote 输出粘贴公开 issue。
+3. 有 write 权限时推送自己的功能分支并开 PR；没有 write 时 fork 后开 PR。不要默认直接写 main。
+4. Git 的 SSH/HTTPS 凭据可能与浏览器账号不同。修改凭据前确认目标账号，不通过共享他人的 token 解决。
+5. 若仍失败，提供已脱敏的具体 Git 错误、操作和分支。截图路径 `file://…` 只在自己的电脑有效，需要另行上传图片，不能当公共链接。
 
 ## 本地验证
 
