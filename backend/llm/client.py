@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,39 +10,27 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-import yaml
 from sqlalchemy import func, select, text
 
 from backend.contracts import BudgetExceeded, NotConfigured
 from backend.db import db_session
 from backend.models import ModelCall
 from backend.settings import get_settings
+from backend.pipeline.config import CURRENT_RUN, get_pipeline_config, instance_path, resolve_route
 
 _ROOT = Path(__file__).resolve().parents[2]
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
 def _model_config(task: str) -> dict[str, Any]:
-    path = _ROOT / "config" / "models.yaml"
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            data = yaml.safe_load(handle) or {}
-    except (OSError, yaml.YAMLError):
-        data = {}
-    default = data.get("default") or {}
-    task_config = (data.get("tasks") or {}).get(task) or {}
-    model = os.getenv(f"SIGNALDESK_{task.upper()}_MODEL") or task_config.get("model") or default.get("model")
-    settings = get_settings()
-    return {
-        "provider": task_config.get("provider") or default.get("provider") or "openai_compatible",
-        "model": model or settings.llm_model,
-        "embedding_model": task_config.get("model") or default.get("embedding_model") or settings.embedding_model,
-    }
+    return resolve_route(task, legacy_settings=get_settings(), enforce_billing=False)[1]
 
 
 def _require_model(task: str) -> tuple[Any, dict[str, Any]]:
-    settings = get_settings()
-    config = _model_config(task)
+    if instance_path().exists():
+        settings, config = resolve_route(task, legacy_settings=get_settings())
+    else:
+        settings, config = get_settings(), _model_config(task)
     if not settings.llm_api_key and getattr(settings, "llm_mode", "metered") != "gateway_plan":
         raise NotConfigured("缺少 SIGNALDESK_LLM_API_KEY")
     if not config["model"]:
@@ -120,7 +107,7 @@ def _advisory_key() -> int:
     return 918273645
 
 
-def _reserve_call(settings: Any, model: str, task: str, input_tokens: int, *, provider: str = "openai_compatible") -> tuple[str, float, float | None]:
+def _reserve_call(settings: Any, model: str, task: str, input_tokens: int, *, provider: str = "openai_compatible", route_profile: str | None = None, route_revision: int | None = None) -> tuple[str, float, float | None]:
     _require_billing(settings)
     output_tokens = max(1, int(settings.llm_max_output_tokens))
     estimated = _estimated_cost(settings, input_tokens, output_tokens)
@@ -143,6 +130,8 @@ def _reserve_call(settings: Any, model: str, task: str, input_tokens: int, *, pr
             requested_model=model,
             billing_mode=getattr(settings, "llm_mode", "metered"),
             task=task,
+            route_profile=route_profile,
+            route_revision=route_revision,
             input_tokens=input_tokens,
             reserved_cost=reserved,
             estimated_cost=estimated,
@@ -226,11 +215,16 @@ def _response_payload(response: httpx.Response) -> dict[str, Any]:
 async def complete_json(task: str, system: str, data: dict, schema: dict | None = None) -> dict:
     """调用兼容 Chat Completions 的服务并只返回 JSON 对象。"""
     settings, config = _require_model(task)
+    run = CURRENT_RUN.get()
+    instruction = (run.get("prompts", {}) if run is not None else get_pipeline_config().prompts).get(task, "")
+    if instruction:
+        data = {**data, "workflow_instruction": instruction}
     model = config["model"]
     gateway_mode = getattr(settings, "llm_mode", "metered") == "gateway_plan"
     accepted_providers = await _gateway_candidates(settings, model) if gateway_mode else set()
     input_tokens = _estimate_tokens({"system": system, "data": data})
-    call_id, _, _ = _reserve_call(settings, model, task, input_tokens, provider=config["provider"])
+    call_id, _, _ = _reserve_call(settings, model, task, input_tokens, provider=config["provider"],
+                                 route_profile=config.get("route_profile"), route_revision=config.get("route_revision"))
     started = time.monotonic()
     payload: dict[str, Any] = {
         "model": model,
@@ -242,8 +236,12 @@ async def complete_json(task: str, system: str, data: dict, schema: dict | None 
         "max_tokens": settings.llm_max_output_tokens,
         "response_format": {"type": "json_object"},
     }
-    if schema:
+    if schema and config.get("json_schema", True):
         payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "structured_response", "schema": schema}}
+    elif schema:
+        payload["messages"][1]["content"] = json.dumps({"input": data, "output_schema": schema}, ensure_ascii=False)
+    if config.get("thinking") is not None:
+        payload["thinking"] = {"type": "enabled" if config["thinking"] else "disabled"}
     if gateway_mode:
         # 当前既有渠道没有声明 structured_output，发送 response_format 会被网关准入拒绝。
         # 仅调整传输能力声明；返回值仍须通过相同 JSON、证据和 Pydantic 校验。
@@ -288,17 +286,17 @@ async def complete_json(task: str, system: str, data: dict, schema: dict | None 
 
 async def embed_text(text_value: str) -> tuple[list[float], str]:
     """请求向量并返回向量及实际模型名。"""
-    settings = get_settings()
+    settings, config = _require_model("embedding")
     if getattr(settings, "llm_mode", "metered") == "gateway_plan":
         raise NotConfigured("本机网关不提供 Embedding；未调用任何付费向量接口")
-    config = _model_config("embedding")
     model = config["embedding_model"] or config["model"]
     if not settings.llm_api_key:
         raise NotConfigured("缺少 SIGNALDESK_LLM_API_KEY")
     if not model:
         raise NotConfigured("未配置 embedding 模型")
     input_tokens = _estimate_tokens(text_value)
-    call_id, _, _ = _reserve_call(settings, model, "embedding", input_tokens, provider=config["provider"])
+    call_id, _, _ = _reserve_call(settings, model, "embedding", input_tokens, provider=config["provider"],
+                                 route_profile=config.get("route_profile"), route_revision=config.get("route_revision"))
     started = time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False) as client:

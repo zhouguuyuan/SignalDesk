@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
 import feedparser
@@ -37,6 +37,16 @@ def _date(value: Any) -> datetime | None:
 def _entry_url(entry: Any, base_url: str) -> str:
     link = entry.get("link") or entry.get("url") or entry.get("html_url") or ""
     return urljoin(base_url, str(link))
+
+
+def _with_query(url: str, query: str | None, *, key: str = "query") -> str:
+    if not query:
+        return url
+    parts = urlsplit(url)
+    values = [(name, value) for name, value in parse_qsl(parts.query, keep_blank_values=True)
+              if name not in {"q", "query"}]
+    values.insert(0, (key, query))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(values), parts.fragment))
 
 
 def _article(url: str, title: Any, content: Any = "", **kwargs: Any) -> ArticleInput | None:
@@ -91,8 +101,9 @@ async def collect_rss(client: PublicHttpClient, url: str, options: dict, cursor:
     internal_host = options.get("internal_rsshub_host")
     allowed_hosts = [internal_host] if internal_host else None
     allow_private = bool(internal_host)
+    feed_url = _with_query(str(url), str(options["query"]), key="q") if options.get("query") else url
     response = await client.get(
-        url,
+        feed_url,
         allow_http=bool(options.get("allow_http", False)),
         allowed_hosts=allowed_hosts,
         allow_private_host=allow_private,
@@ -214,8 +225,14 @@ async def collect_x(client: PublicHttpClient, url: str, options: dict, cursor: d
     if not token:
         raise NotConfigured("X 官方 API 需要 SIGNALDESK_X_BEARER_TOKEN")
     params = "tweet.fields=created_at,public_metrics,author_id&max_results=" + str(min(int(options.get("limit", 20)), 100))
-    endpoint = url or "https://api.x.com/2/tweets/search/recent?query=AI&" + params
-    if url and "tweet.fields=" not in url:
+    query = options.get("query")
+    if query:
+        endpoint = _with_query(url or "https://api.x.com/2/tweets/search/recent", str(query))
+    elif url:
+        endpoint = url
+    else:
+        endpoint = _with_query("https://api.x.com/2/tweets/search/recent", "AI")
+    if "tweet.fields=" not in endpoint:
         endpoint += ("&" if "?" in endpoint else "?") + params
     payload = await _json(client, endpoint, options, headers={"Authorization": f"Bearer {token}"})
     rows = payload.get("data", []) if isinstance(payload, dict) else []

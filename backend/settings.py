@@ -1,7 +1,8 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import field_validator
+from pydantic import Field, field_validator, model_validator
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -12,12 +13,15 @@ class Settings(BaseSettings):
     )
     database_url: str = "postgresql+psycopg://signaldesk:signaldesk@127.0.0.1:55432/signaldesk"
     storage_dir: Path = ROOT / "storage"
+    instance_dir: Path | None = None
     public_url: str = "http://localhost:3100"
     api_url: str = "http://127.0.0.1:8188"
     secure_cookies: bool = False
     session_hours: int = 72
     shared_key_only: bool = False
     shared_key_username: str = "owner"
+    registration_enabled: bool = False
+    registration_key_hash: str = Field(default="", repr=False)
     job_lease_seconds: int = 120
     job_timeout_seconds: int = 900
     max_job_attempts: int = 3
@@ -55,6 +59,12 @@ class Settings(BaseSettings):
     asr_api_key: str = ""
     asr_model: str = ""
 
+    @model_validator(mode="after")
+    def valid_auth_modes(self):
+        if self.registration_enabled and self.shared_key_only:
+            raise ValueError("registration_enabled 不能与 shared_key_only 同时启用")
+        return self
+
     @field_validator("llm_mode")
     @classmethod
     def valid_llm_mode(cls, value):
@@ -89,4 +99,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings(_env_file=os.getenv("SIGNALDESK_ENV_FILE", str(ROOT / ".env")))

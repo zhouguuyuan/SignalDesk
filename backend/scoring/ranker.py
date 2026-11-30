@@ -20,8 +20,14 @@ _DEFAULT_CONFIG = {
         "virality": 0.10,
         "producibility": 0.05,
     },
-    "thresholds": {"high": 85, "medium": 70, "low": 50},
+    "thresholds": {"high": 90, "medium": 70, "low": 50},
     "coverage": 0.5,
+    "preferences": {"enabled": True, "threshold": 0.85, "exploration_rate": 0.1},
+    "selection": {
+        "version": "ai-major-v1", "min_importance": 80.0,
+        "notify_score": 90.0, "notify_coverage": 0.5,
+        "official_major_importance": 90.0, "official_major_coverage": 0.45,
+    },
 }
 _FACTOR_NAMES = tuple(_DEFAULT_CONFIG["weights"])
 _CREDIBILITY = {"official": 100.0, "verified": 85.0, "confirmed": 80.0, "unconfirmed": 40.0, "unknown": None}
@@ -42,6 +48,8 @@ def load_scoring_config() -> dict[str, Any]:
         "weights": dict(_DEFAULT_CONFIG["weights"]),
         "thresholds": dict(_DEFAULT_CONFIG["thresholds"]),
         "coverage": float(_DEFAULT_CONFIG["coverage"]),
+        "selection": dict(_DEFAULT_CONFIG["selection"]),
+        "preferences": dict(_DEFAULT_CONFIG["preferences"]),
     }
     if isinstance(payload, dict):
         weights = payload.get("weights")
@@ -70,6 +78,32 @@ def load_scoring_config() -> dict[str, Any]:
                         config["thresholds"][name] = threshold
                 except (KeyError, TypeError, ValueError, OverflowError):
                     pass
+    selection = payload.get("selection")
+    if isinstance(selection, dict):
+        version = selection.get("version")
+        if isinstance(version, str) and version.strip():
+            config["selection"]["version"] = version
+        for name in config["selection"]:
+            if name == "version":
+                continue
+            try:
+                value = float(selection[name])
+                maximum = 1.0 if "coverage" in name else 100.0
+                if math.isfinite(value) and 0 <= value <= maximum:
+                    config["selection"][name] = value
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
+    preferences = payload.get("preferences")
+    if isinstance(preferences, dict):
+        if isinstance(preferences.get("enabled"), bool):
+            config["preferences"]["enabled"] = preferences["enabled"]
+        for name, maximum in (("threshold", 4.0), ("exploration_rate", 1.0)):
+            try:
+                value = float(preferences[name])
+                if math.isfinite(value) and 0 <= value <= maximum:
+                    config["preferences"][name] = value
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
     return config
 
 
@@ -88,7 +122,8 @@ def _number(value: object) -> float | None:
 
 
 def score_event(
-    factors: dict[str, Any] | None, credibility: str | None, official_breaking: bool = False
+    factors: dict[str, Any] | None, credibility: str | None, official_breaking: bool = False,
+    *, selection: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """返回分数与覆盖率；可信度是通知门槛，不是七因子之一。"""
     config = load_scoring_config()
@@ -125,20 +160,17 @@ def score_event(
         else:
             score_status = "ignore"
         reason = f"覆盖率 {coverage:.0%}；按配置权重计算"
-    # official_breaking 只在可信度已经是 official 时直推；它不提升可信度。
-    credibility_name = str(credibility or "unknown").lower()
-    is_official = credibility_name == "official"
-    is_trusted = credibility_name in {"official", "verified", "confirmed"}
-    notify = bool(is_official and official_breaking)
-    if (
-        score is not None
-        and score >= config["thresholds"]["high"]
-        and coverage >= config["coverage"]
-        and is_trusted
-    ):
-        notify = True
+    # 保留参数兼容旧调用方，但官方/发布关键词不再提供准入绕过。
+    from backend.scoring.selection import notification_allowed
+
+    notify = notification_allowed(
+        selection or {}, {"score": score, "coverage": coverage, "factors": values},
+        str(credibility or "unknown").lower(), config=config,
+    )
+    if selection:
+        reason += "；" + str(selection.get("reason", ""))
     if official_breaking:
-        reason += "；官方重大更新仅在可信度为 official 时通知"
+        reason += "；发布类关键词不提供免检通路"
     # ranker 只产生统一生命周期的观察/候选/归档状态；通知由 service 在成功入队后推进。
     lifecycle_status = (
         "observing"

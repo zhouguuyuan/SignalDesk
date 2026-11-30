@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, ExternalLink, FileText, History, RefreshCcw, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileText, History, RefreshCcw, ShieldCheck, Tag as TagIcon, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
-import type { EventDetail } from '@/lib/types';
+import type { EventDetail, Tag } from '@/lib/types';
 import { formatDate, formatScore } from '@/lib/format';
 import { Button, ErrorState, LoadingBlock, Panel, ScorePill, StatusBadge } from '@/components/ui';
 import { usePolling } from '@/components/polling';
@@ -46,10 +46,15 @@ export default function EventDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [role, setRole] = useState('');
+  const [tagCatalog, setTagCatalog] = useState<Tag[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
-      setData(await api.event(id));
+      const eventData = await api.event(id);
+      setData(eventData);
+      setSelectedTagIds((eventData.event.tags || []).filter(tag => tag.slug !== 'unknown').map(tag => tag.id));
       setError('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '读取事件详情失败。');
@@ -58,7 +63,7 @@ export default function EventDetailPage() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); api.tags().then(result => setTagCatalog(result.items || [])).catch(() => undefined); api.me().then(user => setRole(user.role)).catch(() => undefined); }, [load]);
   usePolling(load, 30000, true);
 
   async function action(name: string, fn: () => Promise<unknown>) {
@@ -71,6 +76,10 @@ export default function EventDetailPage() {
     } finally {
       setBusy('');
     }
+  }
+
+  async function saveTags() {
+    await action('tags', () => api.updateEventTags(id, selectedTagIds));
   }
 
   if (loading) return <div className="page"><LoadingBlock /></div>;
@@ -92,6 +101,8 @@ export default function EventDetailPage() {
     <div className="detail-grid">
       <div className="detail-main">
         <Panel title="事件摘要"><p className="detail-summary">{event.summary || '后端尚未提供摘要。请先查看来源，研究任务完成后这里会出现带证据的摘要。'}</p><div className="coverage-row"><span>评分覆盖度</span><div className="coverage-bar"><span style={{ width: `${Math.round((event.score_coverage || 0) * 100)}%` }} /></div><b>{event.score_coverage == null ? '—' : `${Math.round(event.score_coverage * 100)}%`}</b></div></Panel>
+        <Panel title="团队兴趣反馈" action={<span className="provider-state">所有成员共享</span>}><div className="interest-summary"><div><span className="provider-state" title="团队兴趣权重，中立值为 1">{event.interest_score == null ? '待分类' : `×${event.interest_score.toFixed(2)}`}</span><p className="stat-note">{event.exploring ? '探索展示：用于发现新主题' : event.interest_allowed === false ? '兴趣分低于当前门槛' : '当前兴趣排序可见'}</p></div><div className="feedback-actions feedback-actions-large"><button className={`feedback-button ${event.my_feedback === 1 ? 'active' : ''}`} aria-label={event.my_feedback === 1 ? '撤销点赞' : '点赞'} disabled={role === 'viewer'} onClick={() => action('feedback-up', () => api.feedback(event.id, event.my_feedback === 1 ? 0 : 1))}><ThumbsUp size={16} />点赞 <span>{event.feedback?.likes || 0}</span></button><button className={`feedback-button ${event.my_feedback === -1 ? 'negative' : ''}`} aria-label={event.my_feedback === -1 ? '撤销点踩' : '点踩'} disabled={role === 'viewer'} onClick={() => action('feedback-down', () => api.feedback(event.id, event.my_feedback === -1 ? 0 : -1))}><ThumbsDown size={16} />点踩 <span>{event.feedback?.dislikes || 0}</span></button></div></div><p className="interest-reason"><strong>学习原因：</strong>{event.interest_reason || '暂无标签学习解释。'} <span>点赞只表示团队偏好，不代表内容已核验。</span></p></Panel>
+        <Panel title="事件标签" action={<span className="provider-state">最多选择 3 个</span>}><div className="event-tags event-tags-large">{event.tags?.filter(tag => tag.slug !== 'unknown').length ? event.tags.filter(tag => tag.slug !== 'unknown').map(tag => <span className="tag-chip" key={tag.id}>{tag.name}</span>) : <span className="tag-unknown">未分类：请先补标签，也可先存票再归因。</span>}</div>{tagCatalog.length ? <div className="tag-picker">{tagCatalog.filter(tag => !tag.blocked && !tag.is_system).map(tag => <label className={`tag-option ${selectedTagIds.includes(tag.id) ? 'selected' : ''}`} key={tag.id}><input type="checkbox" checked={selectedTagIds.includes(tag.id)} disabled={role === 'viewer' || (!selectedTagIds.includes(tag.id) && selectedTagIds.length >= 3)} onChange={event => setSelectedTagIds(current => event.target.checked ? [...current, tag.id].slice(0, 3) : current.filter(id => id !== tag.id))} />{tag.name}</label>)}</div> : <p className="stat-note">标签表暂时不可用。</p>}<div className="panel-actions"><Button variant="secondary" loading={busy === 'tags'} onClick={saveTags} disabled={role === 'viewer' || selectedTagIds.length > 3}><TagIcon size={14} />保存标签更正</Button></div></Panel>
         <MediaUpload eventId={event.id} jobs={jobs} onRefresh={load} />
         <Panel title="来源证据" action={<span style={{ color: 'var(--muted)', fontSize: 11 }}>{articles.length} 条</span>}>
           {articles.length ? <div className="source-list">{articles.map((article) => <article className="source-card" key={article.id}><a href={article.url} target="_blank" rel="noreferrer">{article.title}<ExternalLink size={12} style={{ verticalAlign: '-2px', marginLeft: 5 }} /></a><p>{article.content ? article.content.slice(0, 180) : '来源正文尚未同步。'}</p><small>{article.source_id || '未知来源'} · 发现于 {formatDate(article.discovered_at || article.published_at, true)}</small></article>)}</div> : <div className="empty-state"><FileText size={22} /><h3>还没有关联来源</h3><p>等待采集任务完成，或检查设置中的来源状态。</p></div>}

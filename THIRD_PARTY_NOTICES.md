@@ -52,3 +52,20 @@ SignalDesk 自有源码按 [MIT](LICENSE) 授权。该许可不替代依赖、�
 - 模型服务的使用额度、输出条款与数据处理规则由部署者自行核对；开源仓库不提供模型账号、额度、API 密钥或额外购买授权。
 - 项目中的引用与素材标记用于保留证据和来源，不自动授予内容权利。第三方截图、字体和素材须有适用授权。
 - TrendRadar、RSSHub、Remotion 等调研对象不是本仓库默认嵌入的代码依赖；若自行引入，应独立评估相应版本的许可，不能沿用本项目 MIT 的结论。
+
+## 可选插件与调研取舍
+
+以下于 2026-11-30 核对上游；不是将上游代码重新许可为 MIT，也不代表已运行所有服务。
+
+| 项目 | 上游许可 / 条款 | 本项目使用方式 |
+| --- | --- | --- |
+| [Presenton](https://github.com/presenton/presenton) | Apache-2.0 | 可选 HTTP 适配器；独立部署、token 与模型费用另配 |
+| [PPTAgent](https://github.com/icip-cas/PPTAgent) | MIT | 调研参考；主分支接口变化，不作为默认运行依赖 |
+| [glean](https://github.com/jaypetez/glean) | MIT | 参考来源/阶段/输出与首启体验，未替换现有架构 |
+| [RSSHub](https://github.com/DIYgod/RSSHub) | 本次上游标识 AGPL-3.0 | 可接部署者授权的 feed URL，不将其源码嵌入 MIT 核心 |
+| [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | MIT；素材和声音另计 | 参考分段处理方式，不捆绑素材或模型服务 |
+| [Remotion](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md) | 非 MIT；商业免费资格与员工规模有关 | 不作默认视频依赖；较大商业团队须自行核对许可 |
+| [FFmpeg](https://ffmpeg.org/legal.html) | 默认 LGPL；GPL/nonfree/编码库改变义务 | 系统工具调用；自行分发二进制/容器前核对实际构建 |
+| [Pluggy](https://pluggy.readthedocs.io/en/latest/) | MIT | 参考显式协议，当前不引入 hook 框架 |
+
+视频插件生成的内容不自动获得新闻、图片、音色、音乐或模型输出的商业授权。依赖许可核对不替代部署者针对具体发行包的合规评估。

@@ -14,6 +14,12 @@ credentials.json
 *.jsonl
 /storage/*
 !/storage/.gitkeep
+admin-password
+instance/admin-password
+/instance/
+instance.json
+plugins.local.json
+/cache/
 *.db
 *.sqlite
 *.sqlite3

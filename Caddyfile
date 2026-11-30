@@ -8,5 +8,5 @@
     request_body {
         max_size 510MB
     }
-    reverse_proxy 127.0.0.1:3100
+    reverse_proxy frontend:3100
 }

@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Depends, UploadFile, File
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, text, or_, and_
 from sqlalchemy.exc import OperationalError
 from backend.models import (
     Source,
@@ -41,11 +41,16 @@ from backend.jobs.queue import enqueue
 from backend.notifications.feishu import router as feishu_router
 
 from backend.api.key_portal import router as key_portal_router
+from backend.api.preferences import router as preferences_router
+from backend.api.pipeline import router as pipeline_router
+from backend.pipeline.config import RunSpec, snapshot_run_spec
 
 app = FastAPI(title="SignalDesk", docs_url=None, redoc_url=None)
 app.include_router(auth_router)
 app.include_router(key_portal_router)
 app.include_router(feishu_router)
+app.include_router(preferences_router)
+app.include_router(pipeline_router)
 
 
 def row(obj):
@@ -89,38 +94,73 @@ def health():
 def events(
     status: str = "",
     q: str = "",
-    sort: str = "score",
+    sort: str = "interest",
+    tag_id: str = "",
     page: int = 1,
     limit: int = 50,
+    include_all: bool = False,
     user=Depends(current_user),
 ):
     if page < 1 or not 1 <= limit <= 100 or len(q) > 300:
         raise HTTPException(422, "分页或搜索参数无效")
     conditions = []
+    if not include_all:
+        from backend.scoring.ranker import load_scoring_config
+
+        from backend.pipeline.topics import active_topic, effective_minimum_importance
+
+        policy = load_scoring_config()["selection"]
+        topic = active_topic()
+        admitted = [
+            Event.selection["eligible"].as_boolean().is_(True),
+            Event.selection["version"].as_string() == policy["version"],
+            func.coalesce(Event.selection["topic_id"].as_string(), "ai") == topic.id,
+            Event.status != "archived",
+        ]
+        if topic.is_ai:
+            admitted.append(Event.selection["importance"].as_float() >= effective_minimum_importance(policy["min_importance"]))
+        conditions.append(or_(
+            and_(*admitted),
+            Event.owner_id.is_not(None),
+            Event.status.in_(("claimed", "researching", "producing", "ready", "published")),
+        ))
     if status:
         conditions.append(Event.status == status)
     if q:
         conditions.append(Event.title.ilike("%" + q.replace("%", r"\%").replace("_", r"\_") + "%"))
+    from backend.models import EventTag
+    from backend.preferences.service import load_tags, event_interest_query, event_summaries
+    from backend.scoring.ranker import load_scoring_config
+
+    policy = load_scoring_config()["preferences"]
+    protected = or_(Event.owner_id.is_not(None), Event.status.in_(
+        ("claimed", "researching", "producing", "ready", "published")))
     with db_session() as session:
-        total = session.scalar(select(func.count()).select_from(Event).where(*conditions))
+        interest = event_interest_query(load_tags(session), policy)
+        if not include_all:
+            conditions.append(or_(interest.c.interest_allowed, protected))
+        if tag_id:
+            conditions.append(select(EventTag.event_id).where(
+                EventTag.event_id == Event.id, EventTag.tag_id == tag_id).exists())
+        base = select(Event).join(interest, interest.c.event_id == Event.id).where(*conditions)
+        total = session.scalar(select(func.count()).select_from(base.subquery()))
         orders = {
-            "score": Event.score.desc().nulls_last(),
-            "updated_at": Event.updated_at.desc(),
-            "first_seen_at": Event.first_seen_at.desc(),
+            "score": (Event.score.desc().nulls_last(),),
+            "interest": (interest.c.interest_score.desc().nulls_last(), Event.score.desc().nulls_last())
+                if policy["enabled"] else (Event.score.desc().nulls_last(),),
+            "updated_at": (Event.updated_at.desc(),),
+            "first_seen_at": (Event.first_seen_at.desc(),),
         }
         if sort not in orders:
             raise HTTPException(422, "不支持的排序方式")
-        order = orders[sort]
-        found = session.scalars(
-            select(Event).where(*conditions).order_by(order, Event.id).offset((page - 1) * limit).limit(limit)
-        ).all()
-        items = []
-        for event in found:
-            data = row(event)
-            data["article_count"] = session.scalar(
-                select(func.count()).select_from(EventArticle).where(EventArticle.event_id == event.id)
-            )
-            items.append(data)
+        found = session.scalars(base.order_by(*orders[sort], Event.first_seen_at.desc(), Event.id)
+            .offset((page - 1) * limit).limit(limit)).all()
+        ids = [event.id for event in found]
+        summaries = event_summaries(session, ids, user.id, policy)
+        counts = dict(session.execute(select(EventArticle.event_id, func.count())
+            .where(EventArticle.event_id.in_(ids)).group_by(EventArticle.event_id)).all()) if ids else {}
+        items = [dict(row(event), article_count=counts.get(event.id, 0), **summaries[event.id])
+                 for event in found]
         return {"items": items, "total": total, "page": page, "limit": limit}
 
 
@@ -172,8 +212,11 @@ def event_detail(event_id: str, user=Depends(current_user)):
             select(Job).where(Job.event_id == event_id).order_by(Job.created_at.desc()).limit(30)
         ).all()
         owner = session.get(User, event.owner_id) if event.owner_id else None
+        from backend.preferences.service import event_summaries
+
+        interest = event_summaries(session, [event.id], user.id)[event.id]
         return {
-            "event": dict(row(event), owner_name=owner.username if owner else None,
+            "event": dict(row(event), **interest, owner_name=owner.username if owner else None,
                 can_claim=user.role in ("admin", "editor") and event.owner_id in (None, user.id) and event.status != "published"),
             "articles": articles,
             "snapshots": [row(s) for s in snapshots],
@@ -214,11 +257,16 @@ def claim_event(session, event_id, user_id):
     if not project:
         project = ContentProject(event_id=event_id)
         session.add(project)
+    spec = snapshot_run_spec()
+    project.run_spec = spec
+    if not spec["stages"]["research"]:
+        session.flush()
+        return {"event_id": event_id, "job_id": None, "status": "claimed"}
     job = enqueue(
         session,
         "research",
-        {"event_revision": event.revision, "selection_snapshot": selection_snapshot(event)},
-        f"research:{event_id}:{event.revision}",
+        {"event_revision": event.revision, "selection_snapshot": selection_snapshot(event), "run_spec": spec},
+        f"research:{event_id}:{event.revision}:config:{spec['revision']}",
         event_id,
     )
     session.flush()
@@ -256,11 +304,14 @@ def research(event_id: str, user=Depends(current_user)):
         event = get_event(session, event_id)
         if not event.owner_id:
             return claim_event(session, event_id, user.id)
+        spec = snapshot_run_spec()
+        if not spec["stages"]["research"]:
+            return {"job_id": None, "status": "disabled"}
         job = enqueue(
             session,
             "research",
-            {"event_revision": event.revision, "selection_snapshot": selection_snapshot(event)},
-            f"research:{event_id}:{event.revision}",
+            {"event_revision": event.revision, "selection_snapshot": selection_snapshot(event), "run_spec": spec},
+            f"research:{event_id}:{event.revision}:config:{spec['revision']}",
             event_id,
         )
         if job.status in ("failed", "blocked"):
@@ -361,6 +412,11 @@ class VersionInput(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+class RenderInput(VersionInput):
+    run_spec: RunSpec | None = None
+    audio_media_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+
+
 class Regenerate(VersionInput):
     variant: Literal["60s", "90s", "5min"]
     scene_id: str = Field(max_length=100)
@@ -368,12 +424,58 @@ class Regenerate(VersionInput):
 
 
 @app.post("/api/projects/{project_id}/render")
-def render(project_id: str, data: VersionInput, user=Depends(current_user)):
+def render(project_id: str, data: RenderInput, user=Depends(current_user)):
     require_editor(user)
     with db_session() as session:
         project, plan = project_plan(session, project_id, data.expected_version)
-        job = enqueue(session, "render", {"plan_version_id": plan.id}, f"render:{plan.id}", project.event_id)
+        baseline = snapshot_run_spec()
+        spec = data.run_spec.model_dump() if data.run_spec else baseline.copy()
+        # 编辑成员可选输出与风格，但不能借运行快照设置外发地址或密钥路由。
+        spec["routing"] = baseline["routing"]
+        spec["revision"] = baseline["revision"]
+        if data.audio_media_id:
+            spec["audio_media_id"] = data.audio_media_id
+        validate_run_spec(spec)
+        previous_output = session.scalar(select(Artifact.id).where(Artifact.plan_version_id == plan.id).limit(1))
+        previous_render = session.scalar(select(Job.id).where(
+            Job.kind == "render", Job.payload["plan_version_id"].as_string() == plan.id).limit(1))
+        if project.run_spec != spec and (previous_output or previous_render):
+            copied = ContentPlanVersion(project_id=project.id, version=project.current_version + 1,
+                                        data=plan.data, created_by=user.id)
+            session.add(copied)
+            session.flush()
+            project.current_version = copied.version
+            plan = copied
+        project.run_spec = spec
+        job = enqueue(session, "render", {"plan_version_id": plan.id, "run_spec": spec},
+                      f"render:{plan.id}:config:{spec['revision']}", project.event_id)
+        return {"job_id": job.id, "status": job.status, "version": project.current_version}
+
+
+@app.post("/api/projects/{project_id}/narration")
+def narration(project_id: str, data: Regenerate, user=Depends(current_user)):
+    require_editor(user)
+    with db_session() as session:
+        project, plan = project_plan(session, project_id, data.expected_version)
+        payload = data.model_dump() | {"project_id": project_id, "plan_version_id": plan.id,
+            "user_id": user.id, "run_spec": snapshot_run_spec()}
+        job = enqueue(session, "narration", payload,
+                      f"narration:{plan.id}:{data.variant}:{data.scene_id}", project.event_id)
         return {"job_id": job.id, "status": job.status}
+
+
+def validate_run_spec(raw):
+    from backend.pipeline.config import get_pipeline_config
+    spec = RunSpec.model_validate(raw)
+    current = get_pipeline_config()
+    if not any(getattr(spec.stages, key) for key in ("ppt", "scripts", "subtitles", "bundle", "tts", "video")):
+        raise HTTPException(422, "请至少选择一种输出")
+    if spec.stages.video and "video-compose" not in current.installed_plugins:
+        raise HTTPException(422, "视频插件尚未安装")
+    if spec.stages.preview and not spec.stages.ppt:
+        raise HTTPException(422, "预览需要 PPT 输出")
+    if spec.stages.video and not (spec.stages.ppt and spec.stages.preview):
+        raise HTTPException(422, "视频需要 PPT 页面输出")
 
 
 @app.post("/api/projects/{project_id}/regenerate")
@@ -385,6 +487,7 @@ def regenerate(project_id: str, data: Regenerate, user=Depends(current_user)):
             "project_id": project_id,
             "plan_version_id": plan.id,
             "user_id": user.id,
+            "run_spec": project.run_spec or snapshot_run_spec(),
         }
         # 同一输入版本上的分镜重生成唯一，避免连点付费；新指令须先等待或显式重试。
         job = enqueue(
@@ -444,6 +547,34 @@ def sources(user=Depends(current_user)):
         return {"items": [row(s) for s in session.scalars(select(Source).order_by(Source.id)).all()]}
 
 
+class SourceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    url: str = Field(min_length=1, max_length=4096)
+    kind: Literal["rss", "atom", "sitemap", "page"] = "rss"
+    official: bool = False
+    allow_http: bool = False
+    interval_seconds: int = Field(default=900, ge=60, le=86400)
+
+
+@app.post("/api/sources", status_code=201)
+def create_source(data: SourceCreate, user=Depends(current_user)):
+    require_admin(user)
+    from backend.collectors.http import PublicHttpClient, UnsafeUrl
+    try:
+        url = PublicHttpClient.validate_url(data.url, allow_http=data.allow_http, resolve=False)
+    except UnsafeUrl as exc:
+        raise HTTPException(422, str(exc)) from None
+    with db_session() as session:
+        if session.scalar(select(Source.id).where(Source.url == url)):
+            raise HTTPException(409, "该来源地址已存在")
+        source = Source(id="custom-" + uuid4().hex[:16], name=data.name, url=url, kind=data.kind,
+                        official=data.official, interval_seconds=data.interval_seconds,
+                        options={"allow_http": data.allow_http})
+        session.add(source)
+        session.flush()
+        return row(source)
+
+
 class SourceEdit(BaseModel):
     enabled: bool | None = None
     interval_seconds: int | None = Field(default=None, ge=60, le=86400)
@@ -476,15 +607,20 @@ def collect_source(source_id: str, user=Depends(current_user)):
 def settings(user=Depends(current_user)):
     from backend.llm.client import _model_config, _price_known
 
-    cfg = get_settings()
+    from backend.pipeline.config import resolve_route
+    cfg, _ = resolve_route("research", enforce_billing=False)
     task_models = {
         task: _model_config(task)["model"] for task in ("research", "content_plan", "scene_regeneration")
     }
-    embedding_config = _model_config("embedding")
-    embedding_model = embedding_config["embedding_model"] or embedding_config["model"]
+    try:
+        embedding_config = _model_config("embedding")
+        embedding_model = embedding_config["embedding_model"] or embedding_config["model"]
+    except NotConfigured:
+        embedding_model = ""
     mode = getattr(cfg, "llm_mode", "metered")
     gateway_mode = mode == "gateway_plan"
-    billing_ready = gateway_mode or bool(0 < cfg.llm_daily_budget_usd < float("inf") and _price_known(cfg))
+    from backend.pipeline.config import get_pipeline_config
+    billing_ready = get_pipeline_config().billing_consent and (gateway_mode or bool(0 < cfg.llm_daily_budget_usd < float("inf") and _price_known(cfg)))
     base = urlsplit(cfg.llm_base_url)
     connection_ready = bool(base.scheme in ("https", "http") and base.hostname and (
         (gateway_mode and base.hostname in ("127.0.0.1", "localhost", "::1")) or (not gateway_mode and cfg.llm_api_key)
@@ -497,6 +633,9 @@ def settings(user=Depends(current_user)):
         notification_links_ready = False
     path = ROOT / "config/scoring.yaml"
     scoring = yaml.safe_load(path.read_text()) if path.exists() else {}
+    from backend.scoring.ranker import load_scoring_config
+
+    scoring["preferences"] = load_scoring_config()["preferences"]
     with db_session() as session:
         usage = session.scalar(
             select(func.sum(ModelCall.estimated_cost)).where(func.date(ModelCall.created_at) == now().date())
@@ -576,6 +715,25 @@ def edit_scoring(data: WeightEdit, user=Depends(current_user)):
         temporary = f.name
     os.replace(temporary, path)
     return cfg
+
+
+class PreferencesEdit(BaseModel):
+    enabled: bool = Field(strict=True)
+    threshold: float = Field(ge=0, le=4, allow_inf_nan=False)
+    exploration_rate: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+@app.patch("/api/settings/preferences")
+def edit_preferences(data: PreferencesEdit, user=Depends(current_user)):
+    require_admin(user)
+    path = ROOT / "config/scoring.yaml"
+    cfg = yaml.safe_load(path.read_text()) if path.exists() else {}
+    cfg["preferences"] = data.model_dump()
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as handle:
+        yaml.safe_dump(cfg, handle, allow_unicode=True, sort_keys=False)
+        temporary = handle.name
+    os.replace(temporary, path)
+    return cfg["preferences"]
 
 
 class PublicationInput(BaseModel):

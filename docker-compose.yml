@@ -1,95 +1,153 @@
 name: signaldesk
+
 services:
   db:
     image: pgvector/pgvector:pg17
-    network_mode: bridge
     environment:
       POSTGRES_DB: signaldesk
       POSTGRES_USER: signaldesk
-      POSTGRES_PASSWORD: ${SIGNALDESK_POSTGRES_PASSWORD:?请先运行 scripts/dev setup}
-    ports: ["127.0.0.1:55432:5432"]
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+      POSTGRES_PASSWORD: ${SIGNALDESK_POSTGRES_PASSWORD:?请先运行 scripts/dev init}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U signaldesk -d signaldesk"]
       interval: 5s
       timeout: 3s
       retries: 20
     restart: unless-stopped
+
+  migrate:
+    build: .
+    env_file: ${SIGNALDESK_ENV_FILE:-.env}
+    user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
+    environment:
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
+      SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_INSTANCE_DIR: /app/instance
+      HOME: /app/home
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
+    command: ["sh", "-c", "uv run --no-sync python -c 'from backend.pipeline.config import initialize_instance_config; initialize_instance_config()' && uv run --no-sync alembic upgrade head && uv run --no-sync python -m backend.cli seed && uv run --no-sync python -m backend.cli tags-seed && uv run --no-sync python -m backend.bootstrap --bootstrap-admin --instance-dir /app/instance"]
+    volumes:
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/storage:/app/storage
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/config:/app/config
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/cache:/app/home/.cache
+      - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
   api:
     profiles: [app]
-    network_mode: host
     build: .
+    env_file: ${SIGNALDESK_ENV_FILE:-.env}
     user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
-    env_file: .env
     environment:
-      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
-      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
-    command: ["uv", "run", "--no-sync", "uvicorn", "backend.api.main:app", "--host", "127.0.0.1", "--port", "8188"]
-    volumes: ["./storage:/app/storage", "./config:/app/config"]
+      SIGNALDESK_INSTANCE_DIR: /app/instance
+      HOME: /app/home
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
+    command: ["uv", "run", "--no-sync", "uvicorn", "backend.api.main:app", "--host", "0.0.0.0", "--port", "8188"]
+    volumes:
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/storage:/app/storage
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/config:/app/config
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/cache:/app/home/.cache
+      - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
-      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
     restart: unless-stopped
+
   worker:
     profiles: [app]
-    network_mode: host
     build: .
+    env_file: ${SIGNALDESK_ENV_FILE:-.env}
     user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
-    env_file: .env
     environment:
-      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
-      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+      SIGNALDESK_INSTANCE_DIR: /app/instance
+      HOME: /app/home
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
     command: ["uv", "run", "--no-sync", "python", "-m", "backend.worker"]
-    volumes: ["./storage:/app/storage", "./config:/app/config"]
+    volumes:
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/storage:/app/storage
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/config:/app/config
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/cache:/app/home/.cache
+      - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
-      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
     restart: unless-stopped
+
   scheduler:
     profiles: [app]
-    network_mode: host
     build: .
+    env_file: ${SIGNALDESK_ENV_FILE:-.env}
     user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
-    env_file: .env
     environment:
-      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
-      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
+      SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_INSTANCE_DIR: /app/instance
+      HOME: /app/home
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
     command: ["uv", "run", "--no-sync", "python", "-m", "backend.scheduler"]
+    volumes:
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/storage:/app/storage
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/config:/app/config
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/cache:/app/home/.cache
+      - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
-      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
     restart: unless-stopped
+
   feishu:
     profiles: [feishu]
-    network_mode: host
     build: .
+    env_file: ${SIGNALDESK_ENV_FILE:-.env}
     user: "${SIGNALDESK_CONTAINER_UID:-1000}:${SIGNALDESK_CONTAINER_GID:-1000}"
-    env_file: .env
     environment:
-      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@127.0.0.1:55432/signaldesk
-      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_CONTAINER_HTTP_PROXY:-http://127.0.0.1:7890}
+      SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
+      SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_INSTANCE_DIR: /app/instance
+      HOME: /app/home
+      SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
     command: ["uv", "run", "--no-sync", "python", "-m", "backend.notifications.feishu"]
+    volumes:
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/storage:/app/storage
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/config:/app/config
+      - ${SIGNALDESK_INSTANCE_DIR:-.}/cache:/app/home/.cache
+      - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
-      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
     restart: unless-stopped
+
   frontend:
     profiles: [app]
-    network_mode: host
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        SIGNALDESK_API_URL: http://api:8188
     environment:
-      SIGNALDESK_API_URL: http://127.0.0.1:8188
-    depends_on: [api]
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:3100:3100"
+    depends_on:
+      api: {condition: service_started}
     restart: unless-stopped
+
   caddy:
     profiles: [https]
-    network_mode: host
     image: caddy:2.10.2-alpine
     environment:
       SIGNALDESK_DOMAIN: ${SIGNALDESK_DOMAIN:-localhost}
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
-    depends_on: [frontend]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend: {condition: service_started}
     restart: unless-stopped
+
 volumes:
   pgdata:
   caddy_data:
