@@ -1,4 +1,4 @@
-import type { ApiErrorShape, Analytics, AuthOptions, ContentPlan, EventDetail, EventFeedbackSummary, EventItem, EventTagSummary, Job, PipelineConfigResponse, PipelineGraph, PluginItem, PluginsResponse, Publication, Settings, Source, Tag, TagPreference, User } from './types';
+import type { ApiErrorShape, AuthOptions, ContentPlan, EventDetail, EventFeedbackSummary, EventItem, EventTagSummary, Job, PipelineConfigResponse, PipelineGraph, PluginItem, PluginsResponse, Settings, Source, Tag, TagPreference, User } from './types';
 
 let csrfToken: string | null = null;
 
@@ -84,10 +84,6 @@ export const api = {
   updateSource: (id: string, body: { enabled?: boolean; interval_seconds?: number }) => request(`/api/sources/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   settings: () => request<Settings>('/api/settings'),
   updateScoring: (scoring: Record<string, number>) => request('/api/settings/scoring', { method: 'PATCH', body: JSON.stringify({ weights: scoring }) }),
-  publications: () => request<{ items: Publication[] }>('/api/publications'),
-  createPublication: (body: Record<string, unknown>) => request<{ id: string }>('/api/publications', { method: 'POST', body: JSON.stringify(body) }),
-  addMetrics: (id: string, body: Record<string, unknown>) => request(`/api/publications/${encodeURIComponent(id)}/metrics`, { method: 'POST', body: JSON.stringify(body) }),
-  analytics: () => request<Analytics>('/api/analytics'),
   pipelineConfig: () => request<PipelineConfigResponse>('/api/pipeline/config'),
   updatePipelineConfig: (body: { config: PipelineConfigResponse['config']; expected_revision: number; secrets: Record<string, string | null> }) => request<PipelineConfigResponse>('/api/pipeline/config', { method: 'PUT', body: JSON.stringify(body) }),
   pipelineGraph: (eventId?: string) => request<PipelineGraph>(`/api/pipeline/graph${eventId ? `?event_id=${encodeURIComponent(eventId)}` : ''}`),

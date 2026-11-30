@@ -46,6 +46,9 @@ test('管理员实际编辑密钥、分组路由、主题来源、输出和提�
   await expect(page.getByRole('heading', { name: '从采集到交付' })).toBeVisible();
   await expect(page.getByRole('button', { name: /采集，已配置/ })).toBeVisible();
   await expect(page.getByText('首次使用：先配置模型连接')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: 'test-results/workflow-desktop.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/workflow-overview.png' });
   await expect(page.getByLabel('供应商预设')).toHaveValue('team-default');
   await page.locator('#secret-key').fill('default-secret');
   await page.getByLabel('供应商预设').selectOption('custom');
@@ -62,7 +65,9 @@ test('管理员实际编辑密钥、分组路由、主题来源、输出和提�
   await page.getByLabel(/最低重要性/).fill('75');
   await page.getByLabel('检索表达式').fill('robotics policy');
   await page.getByLabel('第二来源').check();
+  await page.getByText('展开阶段启停设置').click();
   await page.getByRole('checkbox', { name: '通知', exact: true }).uncheck();
+  await page.getByText('展开阶段风格提示词').click();
   await page.getByLabel('研究风格').fill('严谨并标注来源');
   await expect(page.getByLabel('PPT 插件')).toHaveValue('builtin');
   await expect(page.getByLabel('口播插件')).toHaveValue('builtin');
@@ -108,6 +113,7 @@ test('编辑成员在移动端只读且插件安装卸载仅管理员可见', as
   await expect(page.getByRole('button', { name: '保存配置' })).toHaveCount(0);
   await expect(page.locator('#secret-key')).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/workflow-mobile.png', fullPage: true });
 
   await page.route('**/api/plugins', route => route.fulfill({ json: { items: [{ id: 'video-compose', name: 'PPT＋口播合成视频', description: '内置视频', version: '1', capabilities: ['video'], installed: false, bundled: true, license: 'MIT', requirements: [] }] } }));
   await page.goto('/plugins');

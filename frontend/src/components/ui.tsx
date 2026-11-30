@@ -5,8 +5,8 @@ import { AlertTriangle, Check, CircleHelp, LoaderCircle, RefreshCcw } from 'luci
 import { cn } from './utils';
 import { scoreTone } from '@/lib/format';
 
-export function Button({ className, variant = 'primary', loading, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; loading?: boolean }) {
-  return <button className={cn('button', `button-${variant}`, className)} disabled={loading || props.disabled} {...props}>{loading && <LoaderCircle size={15} className="spin" />}{children}</button>;
+export function Button({ className, variant = 'primary', loading, disabled, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; loading?: boolean }) {
+  return <button {...props} className={cn('button', `button-${variant}`, className)} disabled={loading || disabled} aria-busy={loading || undefined}>{loading && <LoaderCircle size={15} className="spin" aria-hidden="true" />}{children}</button>;
 }
 
 export function Panel({ className, children, title, action }: { className?: string; children: ReactNode; title?: string; action?: ReactNode }) {
