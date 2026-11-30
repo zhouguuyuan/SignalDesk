@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 from sqlalchemy import select, func
 
+from backend.collectors.registry import get_adapter
 from backend.collectors.service import collect_source
 from backend.contracts import ArticleInput, BudgetExceeded, NotConfigured
 from backend.db import db_session
@@ -411,14 +412,16 @@ async def collect_and_ingest(source_id: str) -> dict:
             "filtered": 0,
             "filtered_reasons": {"source_not_in_active_topic": 1},
         }
+    adapter = get_adapter(kind)
     configured_query = source_query(profile)
-    if configured_query:
-        # 仅支持查询参数的 adapter 消费该值；AI 未配置时保留各 adapter 的旧默认。
+    if configured_query and adapter.supports_query:
+        # 活动查询只注入明确声明支持它的 adapter；其他 adapter 先正常采集，
+        # 再由逐文章的主题准入规则筛选，避免整批混合来源被拒绝。
         options["query"] = configured_query
-    if kind == "x":
+    if adapter.kind == "x":
         raise NotConfigured("收费 X API 未授权；本系统当前仅使用免费公开来源")
     try:
-        result = await collect_source(kind, url, options, cursor)
+        result = await collect_source(adapter.kind, url, options, cursor)
     except Exception as exc:
         await _mark_source_error(source_id, str(exc))
         raise

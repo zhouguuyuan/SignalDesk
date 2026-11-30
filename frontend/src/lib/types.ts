@@ -38,7 +38,7 @@ export type EventItem = {
   credibility?: string;
   entities?: string[];
   article_count?: number;
-  selection?: { version: string; topic_admitted: boolean; eligible: boolean; importance: number | null; category: string; reason: string };
+  selection?: { version: string; selection_strategy?: SelectionStrategy; categories?: string[]; topic_admitted: boolean; eligible: boolean; importance: number | null; category: string; reason: string };
   factors?: Record<string, number | null>;
   tags?: EventTag[];
   interest_score?: number | null;
@@ -97,8 +97,6 @@ export type EventDetail = { event: EventItem; articles: Article[]; snapshots: Sn
 export type Job = { id: string; kind: string; status: string; event_id?: string | null; attempts?: number; error?: string | null; created_at?: string; updated_at?: string; result?: Record<string, unknown> };
 export type Source = { id: string; name: string; kind: string; url: string; region?: string; official?: boolean; enabled: boolean; interval_seconds: number; last_collected_at?: string | null; last_success_at?: string | null; error?: string | null };
 export type Settings = { providers?: Record<string, { configured: boolean; model?: string; message?: string; web_url?: string }>; budget?: Record<string, number | null>; scoring?: Record<string, number>; scoring_config?: { preferences?: TagPreference; [key: string]: unknown }; role?: string; [key: string]: unknown };
-export type Publication = { id: string; event_id: string; platform: string; title: string; published_at: string; duration_seconds: number; production_minutes: number; metrics?: Array<{ recorded_at: string; window?: string; views?: number | null; completion_rate?: number | null; likes?: number | null; comments?: number | null; shares?: number | null }> };
-export type Analytics = { [key: string]: unknown; publications?: number; metrics_count?: number; views?: number | null; completion_rate?: number | null; by_platform?: Array<{ platform: string; views: number | null; completion_rate: number | null }> };
 
 export type ModelRoute = {
   provider?: string;
@@ -111,7 +109,13 @@ export type ModelRoute = {
   json_schema?: boolean;
   thinking?: boolean;
 };
-export type TopicConfig = { id: string; name: string; include: string[]; exclude: string[]; query: string; source_ids: string[] | null; tags: string[]; minimum_importance: number };
+export type SelectionStrategy = 'ai_major' | 'keywords';
+export type TopicConfig = { id: string; name: string; selection_strategy: SelectionStrategy; categories: string[]; include: string[]; exclude: string[]; query: string; source_ids: string[] | null; tags: string[]; minimum_importance: number };
+export type PipelineCatalog = {
+  strategies: Array<{ id: SelectionStrategy; name: string; description: string; categories: Array<{ id: string; name: string }> }>;
+  topic_presets: Array<{ id: string; name: string; description: string; topic: TopicConfig }>;
+  adapters: Array<{ kind: string; name: string; aliases: string[]; supports_query: boolean; can_create: boolean }>;
+};
 export type StageOptions = Record<'research' | 'plan' | 'narration' | 'ppt' | 'scripts' | 'subtitles' | 'preview' | 'bundle' | 'tts' | 'video' | 'notify', boolean>;
 export type PipelineConfig = {
   schema_version: 1;

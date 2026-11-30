@@ -29,11 +29,32 @@ SignalDesk 为小团队连接 **公开信息采集 → 主题与兴趣筛选 →
 | 去重、归并、原文与引用证据 | 个人账号、人工认领、版本冲突保护 | 口播文本、字幕草稿、预览与素材包 | 信息处理 / 内容生产分别使用 API |
 | AI 重大事件规则或非 AI 文本主题路由 | 共享兴趣学习，不把缺失热度当零 | 可选真实配音与幻灯片视频合成 | 可选 Presenton，自有 FFmpeg 视频实现 |
 
+### 工作台怎么用
+
+- **趋势雷达**：搜索、筛选与反馈，进入事件后认领和研究；“更多筛选”中可调整标签与排序。
+- **生产看板**：默认查看内容制作进度，切换“后台任务”查看执行状态；失败或配置阻塞有独立提醒，可修复后重试。
+- **工作流**：配置模型、预算、主题和输出；低频提示词与阶段配置按需展开。来源启停与标签在辅助导航的“设置”中管理，插件在“扩展插件”中管理。
+
+前端已移除需要重复手工登记的“效果分析”，旧地址自动返回雷达。后端发布记录、指标接口与历史数据保留兼容；导出完成不代表已发布。
+
 ### 一眼看到整条链路
 
 ![工作流页面：固定节点、配置与真实状态](docs/assets/workflow-localhost.png)
 
-> 截图来自独立 localhost 测试实例，不是真实新闻或生产运行记录。节点“已配置”不等于任务已完成；缺模型、音频或程序会显示待配置/阻塞。
+> 截图来自 localhost 浏览器回归，使用可控测试接口（mock）展示布局，不是真实新闻或生产运行记录。节点“已配置”不等于任务已完成；缺模型、音频或程序会显示待配置/阻塞。
+
+## 我要改什么
+
+先按目标选择唯一入口，不要复制一份配置或导航：
+
+| 目标 | 先改哪里 | 输入 → 输出 | 最小验证 |
+| --- | --- | --- | --- |
+| 新增来源或 adapter | [`docs/customization.md`](docs/customization.md#1-新增来源或-adapter) → `backend/collectors/` | 公开 kind/URL/query → 标准采集结果与 catalog 元信息 | `uv run pytest -q tests/unit/test_collector_registry.py tests/unit/test_pipeline_catalog.py` |
+| 改主题策略或类别 | [`docs/customization.md`](docs/customization.md#2-修改主题策略或类别) → `backend/pipeline/config.py`、`config/topic-presets.yaml` | `ai_major`/`keywords` + categories → `get_pipeline_config().topic` | `uv run pytest -q tests/unit/test_pipeline_config.py tests/unit/test_topic_profiles.py tests/unit/test_pipeline_catalog.py` |
+| 改前端品牌、列或区块 | [`docs/customization.md`](docs/customization.md#3-修改前端品牌列或区块) → `frontend/src/config/`、`frontend/src/features/` | site/navigation/feature config → 薄路由装配的页面 | `npm --prefix frontend run typecheck` + 对应 mock E2E |
+| 改 PPT、口播或音频插件 | [`docs/customization.md`](docs/customization.md#4-修改-ppt口播插件) → `backend/plugins/`、`renderer/` | stage fixture + variant → 经宿主校验的文件或 ContentPlan | `uv run python -m scripts.stage_fixture --out storage/stage-input.json` + 对应 stage 命令 |
+
+每张卡都给出可直接粘贴给 fresh agent 的任务、保持不变的契约、准确验证和完成条件。提出新任务时使用 [GitHub 功能建议模板](https://github.com/zhouguuyuan/SignalDesk/issues/new?template=feature_request.yml)；先写模块、输入/输出和验收，再让 agent 改代码。安全问题不要公开提交，使用 `SECURITY.md` 的私密报告入口。
 
 ## 快速开始
 
@@ -127,13 +148,13 @@ uv run python -m backend.cli stage run ppt \
 
 口播可以追加 prompt、独立生成新版本；PPT 可以改内置 PptxGenJS renderer，也可以登记可信程序或可选 Presenton 适配器。宿主重新验证事实、数字、文件路径与内容版本，失败不会覆盖旧作品或静默回退。
 
-**子进程协议不是安全沙箱。** 只运行部署者信任的插件，网页不能提交任意 shell；当前市场不会远程下载执行陌生代码。
+**子进程协议不是安全沙箱。** 只运行部署者信任的插件，网页不能提交任意 shell；内置扩展不会远程下载执行陌生代码。
 
 [插件协议、示例与调试命令 →](docs/plugins.md) · [按模块贡献 →](CONTRIBUTING.md)
 
-## 第一个市场插件：PPT＋口播合成视频
+## 内置扩展：PPT＋口播合成视频
 
-在 **插件市场** 安装 `video-compose`，视频块自动追加到链尾；卸载只影响后续输出，不删历史产物。
+在辅助导航的 **扩展插件** 中安装 `video-compose`，视频块自动追加到链尾；卸载只影响后续输出，不删历史产物。
 
 使用实际 PPT 页面和上传音频，或由已配置 TTS 插件产生的声音，经 FFmpeg 合成 MP4。缺页面、声音或 FFmpeg 时明确待配置。基础视频针对 90s 变体，不是生成式视频大模型，不自动发布。
 

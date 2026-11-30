@@ -36,11 +36,23 @@ def _lead(content: str) -> str:
     return re.sub(r"\s+", " ", text).strip()[:600]
 
 
+def _explicit_filter_reason(title: str, lead: str, profile) -> str | None:
+    """Apply configured include/exclude terms without changing the legacy default."""
+    text = re.sub(r"\s+", " ", f"{title}\n{lead}").casefold()
+    excluded = [term.casefold() for term in profile.exclude]
+    if (hit := next((term for term in excluded if term and term in text), None)):
+        return f"命中排除词：{hit}"
+    included = [term.casefold() for term in profile.include]
+    if included and not any(term in text for term in included if term):
+        return "未命中配置的包含词"
+    return None
+
+
 def assess_selection(title: str, content: str = "", *, config: dict | None = None) -> dict[str, Any]:
     """同一纯函数用于新采集、历史重评与发送前复核；不联网。
 
-    ``ai`` profile 完全沿用既有编辑规则。其它 profile 只做 include/exclude
-    的确定性主题路由：它不会凭关键词伪造重大性、质量或传播热度。
+    ``ai_major`` 沿用既有编辑规则；``keywords`` 只做 include/exclude
+    的确定性主题路由，不凭关键词伪造重大性、质量或传播热度。
     """
     policy = (config or load_scoring_config())["selection"]
     minimum_importance = effective_minimum_importance(policy["min_importance"])
@@ -48,12 +60,17 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
     if not profile.is_ai:
         matched = match_topic(title, content, profile)
         admitted = bool(matched["matched"])
+        if profile.categories and "topic_match" not in profile.categories:
+            admitted = False
+            matched = {"reason": "类别配置未包含 topic_match"}
         reason = matched["reason"]
         if admitted:
             reason += "；非 AI profile 不推断重大性/质量"
         return {
             "version": policy["version"],
             "topic_id": profile.id,
+            "selection_strategy": profile.selection_strategy,
+            "categories": list(profile.categories),
             "topic_version": topic_version(profile),
             "topic_admitted": admitted,
             "ai_relevant": False,
@@ -67,6 +84,7 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
     title = html.unescape(re.sub(r"<[^>]+>", " ", title or "")).strip()
     lead = _lead(content)
     text = f"{title}\n{lead}"
+    filter_reason = _explicit_filter_reason(title, lead, profile)
     # 标题主体不明确时，只允许导语明确解释标题的具体模型发布，不能整篇扫词。
     title_ai = _has(rf"{_AI}|{_MODEL_NAME}", title)
     lead_explains_model = _has(_RELEASE, title) and _has(_MODEL, lead[:240])
@@ -74,6 +92,8 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
     result: dict[str, Any] = {
         "version": policy["version"],
         "topic_id": profile.id,
+        "selection_strategy": profile.selection_strategy,
+        "categories": list(profile.categories),
         "topic_version": topic_version(profile),
         "topic_admitted": bool(topic),
         "ai_relevant": bool(topic),
@@ -81,6 +101,9 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
         "category": "other", "importance": None, "eligible": False,
         "official_major": False, "reason": "标题/导语缺少 AI 核心主题证据",
     }
+    if filter_reason:
+        result.update(topic_admitted=False, ai_relevant=False, reason=filter_reason)
+        return result
     if not topic:
         return result
     result.update(importance=30, reason="AI 相关，但缺少实质重大事件证据")
@@ -118,6 +141,10 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
         result.update(category="major_industry", importance=85, reason="AI 核心行业事件，具有明确规模/影响证据")
     elif product:
         result.update(category="major_product", importance=85, reason="具有明确新能力的 AI 产品/API 发布")
+    if profile.categories and result["category"] not in profile.categories:
+        result.update(topic_admitted=False, recommended=False, eligible=False,
+                      reason=f"类别 {result['category']} 未包含在当前主题类别中")
+        return result
     result["eligible"] = bool(result["importance"] >= minimum_importance)
     result["recommended"] = result["eligible"]
     return result

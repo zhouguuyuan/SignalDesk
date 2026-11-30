@@ -5,6 +5,8 @@ const user = { user: { id: 'test-user', username: '测试编辑', role: 'editor'
 async function routeSession(page: Page) {
   await page.route('**/api/auth/me', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(user) }));
   await page.route('**/api/auth/login', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(user) }));
+  await page.route('**/api/auth/options', route => route.fulfill({ json: { login_mode: 'account', registration_enabled: false } }));
+  await page.route('**/api/tags', route => route.fulfill({ json: { items: [], preferences: {} } }));
 }
 
 test.describe('production flow', () => {
@@ -14,10 +16,10 @@ test.describe('production flow', () => {
     await page.goto('/login');
     await page.getByLabel('用户名').fill('测试编辑');
     await page.getByLabel('密码').fill('password');
-    await page.getByRole('button', { name: '进入工作台' }).click();
+    await page.getByRole('button', { name: '登录工作台', exact: true }).click();
     await expect(page).toHaveURL(/\/radar$/);
     await expect(page.getByText('还没有可显示的事件')).toBeVisible();
-    await expect(page.getByText('演示数据')).toBeVisible();
+    await expect(page.getByRole('row')).toHaveCount(0);
   });
 
   test('API 离线时呈现错误与重试，而不是伪造任务', async ({ page }) => {
@@ -79,7 +81,7 @@ test.describe('production flow', () => {
     await page.getByLabel('口播', { exact: true }).fill('编辑后的固定测试口播');
     await page.getByRole('button', { name: '开始渲染' }).click();
     await expect.poll(() => rendered).toBe(true);
-    await expect(page.locator('.page-header .lede')).toContainText('版本 2');
+    await expect(page.getByRole('main').getByText(/固定测试计划 · 版本 2/)).toBeVisible();
     await page.getByRole('button', { name: '刷新产物' }).click();
     const preview = page.getByRole('img', { name: 'PPT 实际渲染预览：固定测试标题' });
     await expect(preview).toHaveAttribute('src', '/api/artifacts/preview-fixture/preview');
@@ -93,13 +95,16 @@ test.describe('production flow', () => {
     await page.screenshot({ path: 'test-results/factory.png', fullPage: true });
   });
 
-  test('配置阻塞任务可见且能明确重试', async ({ page }) => {
+  test('切换后台任务后配置阻塞仍可见且能明确重试', async ({ page }) => {
     await routeSession(page); let retried = false;
     await page.route('**/api/events**', route => route.fulfill({ json: { items: [], total: 0 } }));
     await page.route('**/api/jobs', route => route.fulfill({ json: { items: [{ id: 'job-fixture', kind: 'research', status: retried ? 'queued' : 'blocked', error: retried ? null : '固定测试：缺少模型配置', event_id: 'event-fixture' }], total: 1 } }));
     await page.route('**/api/jobs/job-fixture/retry', async route => { retried = true; await route.fulfill({ json: { status: 'queued' } }); });
     await page.goto('/production');
+    await expect(page.getByRole('tab', { name: /后台任务/ })).toBeVisible();
+    await page.getByRole('tab', { name: /后台任务/ }).click();
     await expect(page.getByText('配置阻塞', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '查看事件与产物 →' })).toHaveAttribute('href', '/events/event-fixture');
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await expect.poll(() => retried).toBe(true);
     await expect(page.getByText('排队中', { exact: true })).toBeVisible();

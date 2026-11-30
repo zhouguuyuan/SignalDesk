@@ -550,7 +550,7 @@ def sources(user=Depends(current_user)):
 class SourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     url: str = Field(min_length=1, max_length=4096)
-    kind: Literal["rss", "atom", "sitemap", "page"] = "rss"
+    kind: str = Field(default="rss", min_length=1, max_length=40)
     official: bool = False
     allow_http: bool = False
     interval_seconds: int = Field(default=900, ge=60, le=86400)
@@ -560,6 +560,13 @@ class SourceCreate(BaseModel):
 def create_source(data: SourceCreate, user=Depends(current_user)):
     require_admin(user)
     from backend.collectors.http import PublicHttpClient, UnsafeUrl
+    from backend.collectors.registry import get_adapter
+    try:
+        adapter = get_adapter(data.kind)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not adapter.can_create:
+        raise HTTPException(422, "该采集类型只能使用受信任的种子来源")
     try:
         url = PublicHttpClient.validate_url(data.url, allow_http=data.allow_http, resolve=False)
     except UnsafeUrl as exc:
@@ -567,7 +574,7 @@ def create_source(data: SourceCreate, user=Depends(current_user)):
     with db_session() as session:
         if session.scalar(select(Source.id).where(Source.url == url)):
             raise HTTPException(409, "该来源地址已存在")
-        source = Source(id="custom-" + uuid4().hex[:16], name=data.name, url=url, kind=data.kind,
+        source = Source(id="custom-" + uuid4().hex[:16], name=data.name, url=url, kind=adapter.kind,
                         official=data.official, interval_seconds=data.interval_seconds,
                         options={"allow_http": data.allow_http})
         session.add(source)
