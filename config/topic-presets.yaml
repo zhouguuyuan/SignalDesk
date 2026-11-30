@@ -1,0 +1,37 @@
+# Read-only examples exposed by GET /api/pipeline/catalog.
+# They do not enable sources, create jobs, or change the active instance config.
+presets:
+  - id: ai-default
+    name: AI 重大事件（默认）
+    description: 现有 AI 重大事件编辑规则，覆盖模型发布、能力、研究、行业和产品。
+    topic:
+      id: ai
+      name: AI 科技
+      selection_strategy: ai_major
+      include: []
+      exclude: []
+      categories: []
+      query: ""
+      source_ids: null
+      tags: []
+      minimum_importance: 80
+  - id: climate-keywords
+    name: 气候变化关键词
+    description: 跨领域示例：只按气候相关词筛选，不把关键词命中当作重大事件。
+    topic:
+      id: climate
+      name: 气候变化
+      selection_strategy: keywords
+      include:
+        - climate
+        - 气候
+      exclude:
+        - sports
+        - 体育
+      categories:
+        - topic_match
+      query: climate OR 气候
+      source_ids: null
+      tags:
+        - climate
+      minimum_importance: 80

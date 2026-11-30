@@ -12,6 +12,7 @@ from backend.api.auth import current_user, require_admin
 from backend.db import db_session
 from backend.models import ContentProject, Event, Job
 from backend.plugins import list_plugins
+from backend.pipeline.catalog import load_catalog
 from backend.pipeline.config import (
     PipelineConfig, RunSpec, StrictModel, get_pipeline_config, public_config,
     resolve_route, save_pipeline_config,
@@ -29,6 +30,14 @@ class ConfigEdit(StrictModel):
 @router.get("/pipeline/config")
 def configuration(user=Depends(current_user)):
     return public_config()
+
+
+@router.get("/pipeline/catalog")
+def catalog(user=Depends(current_user)):
+    try:
+        return load_catalog()
+    except ValueError as exc:
+        raise HTTPException(503, "主题目录配置无效") from exc
 
 
 @router.put("/pipeline/config")

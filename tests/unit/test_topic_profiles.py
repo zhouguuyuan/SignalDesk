@@ -19,6 +19,29 @@ def test_ai_profile_keeps_legacy_selection_and_compatibility_fields(monkeypatch)
     assert result["importance"] >= 80
 
 
+def test_strategy_compatibility_is_only_used_when_strategy_is_omitted():
+    assert TopicConfig(id="ai").selection_strategy == "ai_major"
+    assert TopicConfig(id="renamed", selection_strategy="ai_major").selection_strategy == "ai_major"
+    assert TopicConfig(id="ai", selection_strategy="keywords").selection_strategy == "keywords"
+    assert TopicConfig(id="climate").selection_strategy == "keywords"
+
+
+def test_ai_categories_are_consumed_by_selection(monkeypatch):
+    monkeypatch.setattr(topics, "get_pipeline_config", lambda: _config(categories=["research_breakthrough"]))
+    result = assess_selection("OpenAI introduces GPT-7")
+    assert result["category"] == "model_release"
+    assert not result["eligible"] and not result["topic_admitted"]
+
+
+def test_explicit_ai_strategy_survives_renamed_id(monkeypatch):
+    monkeypatch.setattr(topics, "get_pipeline_config", lambda: _config(
+        id="frontier", selection_strategy="ai_major", categories=["model_release"],
+    ))
+    result = assess_selection("OpenAI introduces GPT-7")
+    assert result["topic_id"] == "frontier"
+    assert result["eligible"] and result["category"] == "model_release"
+
+
 def test_instance_topic_minimum_importance_overrides_scoring_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(topics, "get_pipeline_config", lambda: _config(minimum_importance=96))
     monkeypatch.setattr(topics, "instance_path", lambda: tmp_path / "instance.json")

@@ -18,8 +18,10 @@ from backend.pipeline.config import PipelineConfig, TopicConfig, get_pipeline_co
 class TopicProfile:
     id: str
     name: str
+    selection_strategy: str
     include: tuple[str, ...]
     exclude: tuple[str, ...]
+    categories: tuple[str, ...]
     query: str
     source_ids: tuple[str, ...] | None
     tags: tuple[str, ...]
@@ -28,7 +30,7 @@ class TopicProfile:
 
     @property
     def is_ai(self) -> bool:
-        return self.id == "ai"
+        return self.selection_strategy == "ai_major"
 
 
 def active_topic(config: PipelineConfig | TopicConfig | None = None) -> TopicProfile:
@@ -46,8 +48,10 @@ def active_topic(config: PipelineConfig | TopicConfig | None = None) -> TopicPro
     return TopicProfile(
         id=str(topic.id),
         name=str(topic.name),
+        selection_strategy=str(topic.selection_strategy),
         include=tuple(str(value).strip() for value in topic.include if str(value).strip()),
         exclude=tuple(str(value).strip() for value in topic.exclude if str(value).strip()),
+        categories=tuple(str(value).strip() for value in topic.categories if str(value).strip()),
         query=str(topic.query or "").strip(),
         source_ids=(tuple(str(value) for value in topic.source_ids) if topic.source_ids is not None else None),
         tags=tuple(str(value).strip() for value in topic.tags if str(value).strip()),

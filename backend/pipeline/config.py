@@ -68,22 +68,49 @@ PRESETS = [
 ]
 
 
+AI_MAJOR_CATEGORIES = (
+    "model_release",
+    "major_capability",
+    "research_breakthrough",
+    "major_industry",
+    "major_product",
+)
+
+
 class TopicConfig(StrictModel):
     id: str = Field(default="ai", pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")
     name: str = Field(default="AI 科技", min_length=1, max_length=100)
+    selection_strategy: Literal["ai_major", "keywords"] = "ai_major"
     include: list[str] = Field(default_factory=list, max_length=100)
     exclude: list[str] = Field(default_factory=list, max_length=100)
+    categories: list[str] = Field(default_factory=list, max_length=100)
     query: str = Field(default="", max_length=1000)
     source_ids: list[str] | None = None
     tags: list[str] = Field(default_factory=list, max_length=100)
     minimum_importance: float = Field(default=80, ge=0, le=100, allow_inf_nan=False)
 
-    @field_validator("include", "exclude", "tags")
+    @model_validator(mode="before")
+    @classmethod
+    def infer_legacy_strategy(cls, value):
+        if isinstance(value, dict) and "selection_strategy" not in value:
+            # Only omitted legacy values use id compatibility. Explicit strategies
+            # remain stable when a topic id is renamed.
+            value = dict(value)
+            value["selection_strategy"] = "ai_major" if value.get("id", "ai") == "ai" else "keywords"
+        return value
+
+    @field_validator("include", "exclude", "categories", "tags")
     @classmethod
     def valid_terms(cls, values):
-        if any(not v.strip() or len(v) > 100 for v in values):
-            raise ValueError("主题词/标签必须为 1–100 字符")
+        if any(not isinstance(v, str) or not v.strip() or len(v) > 100 for v in values):
+            raise ValueError("主题词/类别/标签必须为 1–100 字符")
         return list(dict.fromkeys(v.strip() for v in values))
+
+    @model_validator(mode="after")
+    def valid_categories(self):
+        if self.selection_strategy == "ai_major" and any(category not in AI_MAJOR_CATEGORIES for category in self.categories):
+            raise ValueError("AI 重大事件类别不受支持")
+        return self
 
 
 class StageOptions(StrictModel):
