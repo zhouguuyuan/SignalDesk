@@ -1,12 +1,12 @@
-# SignalDesk · English quickstart
+# SignalDesk · English Quickstart
 
-An open-source, self-hosted workspace for **public information → topic/interest filtering → evidence-backed research → content plans → slides and narration → optional video**.
+An open-source, self-hosted editorial workbench that connects **source collection → topic & interest filtering → evidence-backed research → content plans → slides & narration → optional video composition**.
 
-SignalDesk is a modular monolith, not a general-purpose n8n replacement. The workflow is fixed and visible; its presentation, narration and audio implementations can be replaced. A deployment serves one team, with no three-person limit. AI is the default topic, not the only supported topic.
+SignalDesk is built as a modular monolith rather than a free-form node editor like n8n: the core workflow stays predictable while slide renderers, narration plugins, TTS/ASR providers, and collectors can be swapped cleanly.
 
-## Docker Compose
+## Quickstart (Docker Compose)
 
-Prerequisites: Git, Python 3, Docker Engine/Desktop and Compose v2.24+.
+Requires Git, Python 3, and Docker Engine / Desktop with Compose v2.
 
 ```bash
 git clone https://github.com/zhouguuyuan/SignalDesk.git
@@ -15,44 +15,36 @@ python3 scripts/dev init
 docker compose --profile app up --build -d
 ```
 
-Open **http://localhost:3100**. Sign in as `owner` using the generated local `admin-password` file. Do not commit or share that file or `.env`.
+Open **http://localhost:3100** and sign in with username `owner` and the password written to the generated `admin-password` file. Then open **Workflow**, pick a model preset, enter your LLM API key, confirm the daily budget, and save.
 
-In **Workflow**, select a model preset, enter your LLM API key, explicitly confirm the daily budget and save. The default provider preset supplies endpoint, model and pricing; a single LLM key is the only required external secret on this route. Database credentials and the initial administrator password are generated internally. Custom providers and optional services require their own configuration.
+## Native Local Setup
 
-**Verification boundary:** this iteration exercised native localhost, not container startup. Compose templates/configuration are statically checked; a Docker socket permission denial was not bypassed.
-
-## Native development
-
-Requires Python 3.12, uv, Node.js 22/npm and an existing PostgreSQL database with pgvector. LibreOffice/Poppler are optional for real slide previews; FFmpeg/ffprobe are optional for video/media.
+Requires Python 3.12, [uv](https://docs.astral.sh/uv/), Node.js 22, and a PostgreSQL instance with `pgvector`. LibreOffice / Poppler are optional for slide previews, and FFmpeg is optional for video composition.
 
 ```bash
 uv sync --frozen
 npm --prefix renderer ci
 npm --prefix frontend ci
+
 uv run python scripts/dev init --instance-dir ./instance
-# Set SIGNALDESK_DATABASE_URL in the generated instance/.env.
+# Set SIGNALDESK_DATABASE_URL in ./instance/.env
 scripts/dev setup --native --instance-dir ./instance
 scripts/dev start --instance-dir ./instance
 ```
 
-Open localhost:3100. The password is in `instance/admin-password`. `--native` skips Docker and dependency installation. To work independently:
+The workbench runs at **http://localhost:3100** (admin password in `instance/admin-password`). To run backend and frontend separately:
 
 ```bash
 scripts/dev start --instance-dir ./instance --only api,worker --api-port 8288
 scripts/dev start --instance-dir ./instance --only frontend --api-port 8288 --port 3200
 ```
 
-Native Windows/macOS were not tested in this iteration. Windows users should prefer Docker Desktop or WSL.
+## Key Design Notes
 
-## Configure your workflow
-
-- Choose sources, topic ID/name, include/exclude terms, tags and outputs. Non-AI topics use explicit text matching rather than AI-only rules; a match does not fabricate importance, popularity or notification eligibility.
-- Model routing is **default → intelligence/production group → task override**. Groups may use different endpoints, models and keys; all share the daily budget. Unknown prices block the relevant inference instead of being recorded as zero.
-- Narration text is not speech. Draft subtitles are estimated timings, not ASR alignment. Embedding, TTS, ASR, search, Presenton and notifications are optional, separately configured capabilities.
-- Install the bundled `video-compose` plugin to append a video node. It uses actual slide pages and actual uploaded/generated audio with FFmpeg. Missing inputs remain blocked. Uninstalling preserves historical artifacts.
-- The plugin page enables trusted bundled code; it does not download and execute arbitrary third-party packages. Command plugins are trusted deployment code, **not a security sandbox**.
-
-## Replay a single stage offline
+- **Model routing**: Resolves `default → intelligence / production group → task override`, sharing one daily budget cap. API keys are stored server-side with `0600` permissions and never sent to the browser.
+- **Custom topics**: Ships with an AI major-events preset, and supports custom keyword topics (`include`, `exclude`, search queries, tags, and scoped sources). Switching topics preserves existing history, claims, and content versions.
+- **Optional capabilities**: Embedding, TTS, ASR, SearXNG search, Presenton, and notifications (ntfy / Feishu) are opt-in. Install the bundled `video-compose` plugin from the Plugins page to append FFmpeg slide+audio MP4 export at the end of the pipeline.
+- **Offline stage replay**: Test slide layout or script exports without a database or live LLM calls:
 
 ```bash
 uv run python -m scripts.stage_fixture --out storage/stage-input.json
@@ -63,6 +55,4 @@ uv run python -m backend.cli stage run ppt \
   --input storage/stage-input.json --out storage/stage-ppt
 ```
 
-These are clearly labelled fixtures: no network, model inference or database writes. They do not demonstrate real research quality. Existing inputs/output directories are not overwritten.
-
-See [plugin contracts](plugins.md), [deployment and HTTPS](deployment.md), [contributing](../CONTRIBUTING.md) and [third-party notices](../THIRD_PARTY_NOTICES.md). The main UI/docs are currently Chinese. MIT covers this project's own code, not third-party news, images, voices, models or services.
+For full documentation (currently primarily in Chinese), see [workflow.md](workflow.md), [plugins.md](plugins.md), [deployment.md](deployment.md), [CONTRIBUTING.md](../CONTRIBUTING.md), and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

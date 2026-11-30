@@ -40,4 +40,5 @@ async def main():
     print(json.dumps({'test_fixture':True,'output':str(output),'files':len(files),'bundle':str(bundle)},ensure_ascii=False))
     return output
 
-if __name__=='__main__': asyncio.run(main())
+if __name__=='__main__':
+    asyncio.run(main())

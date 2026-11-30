@@ -20,19 +20,23 @@ def test_manual_edit_uses_same_factual_validator(report_plan):
     report,plan=report_plan
     validate_plan(plan,report)
     plan.variants['90s'].scenes[0].narration='数字为 9999'
-    with pytest.raises(HTTPException,match='9999'): validate_plan(plan,report)
+    with pytest.raises(HTTPException,match='9999'):
+        validate_plan(plan,report)
 
 def test_unconfirmed_number_cannot_leak_into_confirmed_scene(report_plan):
     report,plan=report_plan
     from backend.contracts import Fact
     report.unconfirmed_claims.append(Fact(id='claim',text='未经确认的数字为 9999'))
     plan.variants['90s'].scenes[0].narration='数字为 9999'
-    with pytest.raises(HTTPException): validate_plan(plan,report)
+    with pytest.raises(HTTPException):
+        validate_plan(plan,report)
 
 def test_fact_ids_are_unique(report_plan):
     report,_=report_plan
-    data=report.model_dump();data['confirmed_facts'].append(data['confirmed_facts'][0])
-    with pytest.raises(ValidationError,match='事实 ID'): ResearchReport.model_validate(data)
+    data=report.model_dump()
+    data['confirmed_facts'].append(data['confirmed_facts'][0])
+    with pytest.raises(ValidationError,match='事实 ID'):
+        ResearchReport.model_validate(data)
 
 def test_subtitle_millisecond_carries():
     assert _srt_time(1.9996)=='00:00:02,000'

@@ -14,65 +14,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  offline-checks:
-    name: 源码与离线检查
+  backend-and-renderer:
+    name: Python Lint、单元测试与渲染器
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
-      NEXT_TELEMETRY_DISABLED: "1"
       SIGNALDESK_HTTP_PROXY: direct
-      SIGNALDESK_API_URL: http://127.0.0.1:8188
-      NODE_OPTIONS: --max-old-space-size=2048
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
-          version: "0.12.23"
           python-version: "3.12"
+          enable-cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            renderer/package-lock.json
+          cache-dependency-path: renderer/package-lock.json
       - name: 安装锁定 Python 依赖
         run: uv sync --frozen
-      - name: 契约与入口定向静态检查
-        run: uv run --frozen ruff check backend/contracts.py tests/unit/test_visual_contract.py tests/unit/test_key_access.py
-      - name: 密钥入口、视觉契约与断点恢复测试
-        run: uv run --frozen pytest -q tests/unit/test_key_access.py tests/unit/test_visual_contract.py tests/unit/test_deployed_resume.py
-      - name: 公开脚本、部署模板与 Web Push 边界测试
-        run: uv run --frozen pytest -q tests/unit/test_public_script_inputs.py tests/unit/test_deploy_templates.py tests/unit/test_webpush_access.py
-      - name: AI 选题准入与评分回归
-        run: uv run --frozen pytest -q tests/unit/test_selection.py tests/unit/test_scoring.py tests/unit/test_ingestion.py
-      - name: 标签分类与共享兴趣学习
-        run: uv run --frozen pytest -q tests/unit/test_preferences.py
-      - name: 实例配置、首启与跨主题规则
-        run: uv run --frozen pytest -q tests/unit/test_pipeline_config.py tests/unit/test_bootstrap.py tests/unit/test_topic_profiles.py
-      - name: 采集 adapter 与 pipeline catalog
-        run: uv run --frozen pytest -q tests/unit/test_collector_registry.py tests/unit/test_pipeline_catalog.py
-      - name: 插件协议、可选输出与视频输入校验
-        run: uv run --frozen pytest -q tests/unit/test_plugins.py tests/unit/test_optional_outputs.py tests/unit/test_video.py
-      - name: 离线阶段调试入口
+      - name: Ruff 静态检查
+        run: uv run --no-sync ruff check backend tests scripts
+      - name: 后端单元测试
+        run: uv run --no-sync pytest -q tests/unit
+      - name: 离线阶段重放检查
         run: |
-          uv run --frozen python -m scripts.stage_fixture --out storage/ci-stage-input.json
-          uv run --frozen python -m backend.cli stage run export --input storage/ci-stage-input.json --out storage/ci-stage-output --outputs scripts,subtitles
-      - name: 安装锁定 Node 依赖
+          uv run --no-sync python -m scripts.stage_fixture --out storage/ci-stage-input.json
+          uv run --no-sync python -m backend.cli stage run export \
+            --input storage/ci-stage-input.json \
+            --out storage/ci-stage-output \
+            --outputs scripts,subtitles
+      - name: 安装渲染器依赖并测试
         run: |
           npm --prefix renderer ci
-          npm --prefix frontend ci
+          node --test renderer/tests/layouts.test.mjs renderer/tests/export.test.mjs
+
+  frontend:
+    name: 前端类型检查、构建与 E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      SIGNALDESK_API_URL: http://127.0.0.1:8188
+      NODE_OPTIONS: --max-old-space-size=2048
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装前端依赖
+        run: npm --prefix frontend ci
+      - name: 类型检查与生产构建
+        run: |
+          npm --prefix frontend run typecheck
+          npm --prefix frontend run build
       - name: 安装 Playwright Chromium
         run: cd frontend && npx playwright install --with-deps chromium
-      - name: PPT 渲染器离线测试
-        run: node --test renderer/tests/layouts.test.mjs renderer/tests/export.test.mjs
-      - name: 前端类型检查
-        run: npm --prefix frontend run typecheck
-      - name: 前端生产构建
-        run: npm --prefix frontend run build
-      - name: 前端导航、雷达与工作流回归
-        run: cd frontend && npx playwright test tests/navigation-flow.spec.ts tests/radar-flow.spec.ts tests/workflow-flow.spec.ts --workers=1
-      - name: 前端内容工厂、兴趣与生产回归
-        run: cd frontend && npx playwright test tests/factory-actions.spec.ts tests/preferences-flow.spec.ts tests/production-flow.spec.ts --workers=1
-      - name: 前端媒体、展示配置与旧路由回归
-        run: cd frontend && npx playwright test tests/media-flow.spec.ts tests/feature-config.spec.ts tests/analytics-flow.spec.ts --workers=1
+      - name: 运行 Mock E2E 回归
+        run: |
+          cd frontend && npx playwright test \
+            tests/navigation-flow.spec.ts \
+            tests/radar-flow.spec.ts \
+            tests/workflow-flow.spec.ts \
+            tests/factory-actions.spec.ts \
+            tests/preferences-flow.spec.ts \
+            tests/production-flow.spec.ts \
+            tests/media-flow.spec.ts \
+            tests/feature-config.spec.ts \
+            tests/analytics-flow.spec.ts \
+            --workers=1

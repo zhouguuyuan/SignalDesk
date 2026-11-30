@@ -27,7 +27,8 @@ def _render_previews(root:Path)->dict:
             subprocess.run([poppler,'-png','-scale-to','1280','-r','96',str(pdf),str(target/'slide')],
                 check=True,capture_output=True,timeout=120)
             pages=list(target.glob('slide-*.png'))
-            if not pages: raise RuntimeError('PDF 未能生成实际页面图片')
+            if not pages:
+                raise RuntimeError('PDF 未能生成实际页面图片')
             for page in sorted(pages):
                 index=int(page.stem.rsplit('-',1)[1])-1
                 files.append({'kind':f'preview_{orientation}:{index}','path':str(page.resolve()),

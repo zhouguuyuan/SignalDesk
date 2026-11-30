@@ -93,6 +93,4 @@ input JSON 为 `{plan: ContentPlan, report: ResearchReport}`；输出 JSON stdou
 
 `alembic/versions/0002_gateway_usage.py` 只向 `model_calls` 添加 `billing_mode` 和 `requested_model` 两列。旧代码回退时可保留这些列；结构降级必须先备份并由管理员授权，不得通过删除数据卷或整库重建绕过兼容处理。
 
-`0003_ai_selection` 增加事件选题证据；`0004_tag_preferences` 增加标签/投票与中立种子；`0005_pipeline_routes` 增加 `content_projects.run_spec`、`model_calls.route_profile/route_revision`。主题 `selection_strategy/categories` 若由现有 JSON/配置字段承载，不新增迁移；若实现证明需要结构变化，必须先补迁移、兼容和回滚说明，不能在文档中假定无迁移即可改表。
-
-下一步：新增或修改后端调用方时，先对照本文件和 `backend/contracts.py`，再用不超过三个文件一批的低成本检查验证实际返回值。
+`0003_ai_selection` 增加事件选题证据；`0004_tag_preferences` 增加标签/投票与中立种子；`0005_pipeline_routes` 增加 `content_projects.run_spec`、`model_calls.route_profile/route_revision`。主题 `selection_strategy/categories` 由现有 JSON/配置字段承载；若后续需要结构变更，须同步补齐迁移与回滚说明。

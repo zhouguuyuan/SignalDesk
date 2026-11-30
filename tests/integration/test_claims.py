@@ -10,16 +10,23 @@ from backend.models import User,Event,Job
 def create_user(username,role='editor'):
     with db_session() as s:
         user=User(username=username,password_hash=passwords.hash('fixture-password-123'),role=role)
-        s.add(user);s.flush();return user.id
+        s.add(user)
+        s.flush()
+        return user.id
 
 def test_claim_atomic_and_repeat(postgres):
     u1,u2=create_user('one'),create_user('two')
     with db_session() as s:
-        event=Event(title='固定测试事件，非真实新闻');s.add(event);s.flush();eid=event.id
+        event=Event(title='固定测试事件，非真实新闻')
+        s.add(event)
+        s.flush()
+        eid=event.id
     def attempt(user_id):
         try:
-            with db_session() as s: return claim_event(s,eid,user_id)
-        except HTTPException as exc: return exc.status_code
+            with db_session() as s:
+                return claim_event(s,eid,user_id)
+        except HTTPException as exc:
+            return exc.status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         results=list(pool.map(attempt,[u1,u2]))
     assert sum(isinstance(r,dict) for r in results)==1 and 409 in results

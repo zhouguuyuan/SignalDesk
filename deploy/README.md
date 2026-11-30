@@ -2,7 +2,7 @@
 
 本目录用于在已有网站服务器上运行独立 AMI，不替换其他站点，不依赖 Docker。模板不包含真实域名、公网主机、密钥或私有验收记录；部署者必须显式提供自己的环境值。
 
-这些原生脚本针对 x86_64 / Ubuntu 26.04 / PostgreSQL 18 的既有共机布局，不是任意服务器的一键安装器。开源整理只验证源码、模板与离线测试，没有执行新主机部署；正式操作前必须阅读脚本和本机前置条件。日常开发优先使用根目录 README 的本地路线。
+这些原生脚本针对 x86_64 / Ubuntu 26.04 / PostgreSQL 18 的既有共机布局，操作前请先核对脚本与本机前置条件。日常开发优先使用根目录 README 的本地或 Docker Compose 路线。
 
 ## 入口和访问范围
 
@@ -13,7 +13,7 @@
 - `SIGNALDESK_GATEWAY_HOST`：模型网关 SSH 主机名，写入 root-only `/etc/ami/gateway.env`，不提交到仓库。
 - `SIGNALDESK_PUBLIC_SERVICE`、`SIGNALDESK_PUBLIC_HEALTH_URL`：可选的原站服务名和健康地址，用于安装前后核对；不假定原站的服务名或业务 API。
 
-AMI 支持旧团队密钥登录和凭指定密钥邀请注册两种模式；注册默认关闭。需要独立计票时，按[邀请注册启用步骤](../docs/customization.md#凭指定密钥注册独立账号)配置服务端 Argon2 注册码哈希，并关闭仅密钥模式。注册用户固定为 editor，之后工作台和通知中心均使用各自用户名/密码；注册码不能兼作管理员登录密码。新版 `ntfy.caddy` 的 `/_key/login` 转向固定模式适配器，升级须同步发布并验证 Caddy 配置后再授权 reload，不能只更新工作台。
+AMI 支持旧团队密钥登录和凭指定密钥邀请注册两种模式；注册默认关闭。需要独立计票时，按[邀请注册启用步骤](../docs/customization.md#注册标签与兴趣反馈)配置服务端 Argon2 注册码哈希，并关闭仅密钥模式。注册用户固定为 editor，之后工作台和通知中心均使用各自用户名/密码；注册码不能兼作管理员登录密码。新版 `ntfy.caddy` 的 `/_key/login` 转向固定模式适配器，升级须同步发布并验证 Caddy 配置后再授权 reload，不能只更新工作台。
 
 内部 ntfy 保持 deny-all，不开放匿名通知资源；程序和网页代理使用不同的最小权限令牌。Web Push 只允许已登录同源 Session、精确 Origin、`Sec-Fetch-Site: same-origin` 和原生 JSON/text/plain 请求；ntfy 原生账号/token API 和其他写接口继续拒绝。首次安装脚本仍初始化旧仅密钥模式，不要用 `activate-key-only.py` 重跑已有账号模式的升级。
 

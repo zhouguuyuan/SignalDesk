@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -164,13 +165,13 @@ class RunSpec(StrictModel):
     routing: dict = Field(default_factory=dict)
 
 
-def instance_path() -> Path:
-    cfg = get_settings()
+def instance_path(legacy_settings=None) -> Path:
+    cfg = legacy_settings or get_settings()
     return (getattr(cfg, "instance_dir", None) or cfg.storage_dir / "instance") / "instance.json"
 
 
-def _read_store() -> dict | None:
-    path = instance_path()
+def _read_store(legacy_settings=None) -> dict | None:
+    path = instance_path(legacy_settings)
     if not path.exists():
         return None
     if path.is_symlink() or path.stat().st_mode & 0o077:
@@ -214,16 +215,26 @@ def initialize_instance_config() -> bool:
         return True
 
 
-def get_pipeline_config() -> PipelineConfig:
+def _legacy_price(value) -> float | None:
+    if value is None:
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) and num >= 0 else None
+
+
+def get_pipeline_config(legacy_settings=None) -> PipelineConfig:
     with _LOCK:
-        store = _read_store()
+        store = _read_store(legacy_settings)
         if store:
             return PipelineConfig.model_validate(store["config"])
-    settings = get_settings()
+    settings = legacy_settings or get_settings()
     # 旧部署只做读取映射，不创建实例文件或改变已有调度/计费模式。
     return PipelineConfig(default_route=ModelRoute(base_url=settings.llm_base_url, model=settings.llm_model,
-        mode=settings.llm_mode, input_price=settings.llm_input_per_million_usd,
-        output_price=settings.llm_output_per_million_usd, json_schema=True),
+        mode=settings.llm_mode, input_price=_legacy_price(settings.llm_input_per_million_usd),
+        output_price=_legacy_price(settings.llm_output_per_million_usd), json_schema=True),
         daily_budget_usd=settings.llm_daily_budget_usd or 1,
         billing_consent=settings.llm_mode == "gateway_plan" or settings.llm_daily_budget_usd > 0)
 
@@ -268,8 +279,8 @@ def resolve_route(task: str, *, legacy_settings=None, enforce_billing: bool = Tr
     """选中路由后仍交给原 LLM 客户端预留预算和记录未知账单。"""
     settings = legacy_settings or get_settings()
     with _LOCK:
-        store = _read_store()
-        config = PipelineConfig.model_validate(store["config"]) if store else get_pipeline_config()
+        store = _read_store(settings)
+        config = PipelineConfig.model_validate(store["config"]) if store else get_pipeline_config(settings)
     values = settings.model_dump() if hasattr(settings, "model_dump") else vars(settings).copy()
     if store:
         if task == "embedding" and "embedding" not in config.routes:

@@ -15,7 +15,8 @@ def test_enqueue_idempotent(postgres):
 
 def test_parallel_claim_and_recovery(postgres):
     with db_session() as s:
-        for i in range(6): enqueue(s,'collect',{},f'parallel:{i}')
+        for i in range(6):
+            enqueue(s,'collect',{},f'parallel:{i}')
     with ThreadPoolExecutor(max_workers=3) as executor:
         tasks=list(executor.map(claim,['w1','w2','w3']))
     assert len({j['id'] for j in tasks})==3
@@ -27,19 +28,22 @@ def test_parallel_claim_and_recovery(postgres):
             job.run_after=now()+timedelta(hours=1)
     new=claim('restarted-worker')
     assert new['id']==old['id'] and new['attempt_token']>old['attempt_token']
-    with pytest.raises(StaleAttempt): finish(old['id'],old['attempt_token'],{'wrong':True})
+    with pytest.raises(StaleAttempt):
+        finish(old['id'],old['attempt_token'],{'wrong':True})
     assert not heartbeat(old['id'],old['attempt_token'])
     finish(new['id'],new['attempt_token'],{'recovered':True})
     with db_session() as s:
         assert s.get(Job,new['id']).result=={'recovered':True}
 
 def test_apply_failure_rolls_back(postgres):
-    with db_session() as s: enqueue(s,'collect',{},'rollback')
+    with db_session() as s:
+        enqueue(s,'collect',{},'rollback')
     job=claim('test-worker')
     def fail(s,j):
         j.result={'should_not_commit':True}
         raise ValueError('固定失败夹具')
-    with pytest.raises(ValueError): finish(job['id'],job['attempt_token'],{},fail)
+    with pytest.raises(ValueError):
+        finish(job['id'],job['attempt_token'],{},fail)
     with db_session() as s:
         row=s.get(Job,job['id'])
         assert row.status=='running' and row.result=={}

@@ -614,8 +614,10 @@ def collect_source(source_id: str, user=Depends(current_user)):
 def settings(user=Depends(current_user)):
     from backend.llm.client import _model_config, _price_known
 
-    from backend.pipeline.config import resolve_route
-    cfg, _ = resolve_route("research", enforce_billing=False)
+    from backend.pipeline.config import get_pipeline_config, resolve_route
+
+    legacy_settings = get_settings()
+    cfg, _ = resolve_route("research", legacy_settings=legacy_settings, enforce_billing=False)
     task_models = {
         task: _model_config(task)["model"] for task in ("research", "content_plan", "scene_regeneration")
     }
@@ -626,8 +628,9 @@ def settings(user=Depends(current_user)):
         embedding_model = ""
     mode = getattr(cfg, "llm_mode", "metered")
     gateway_mode = mode == "gateway_plan"
-    from backend.pipeline.config import get_pipeline_config
-    billing_ready = get_pipeline_config().billing_consent and (gateway_mode or bool(0 < cfg.llm_daily_budget_usd < float("inf") and _price_known(cfg)))
+    billing_ready = get_pipeline_config(legacy_settings).billing_consent and (
+        gateway_mode or bool(0 < cfg.llm_daily_budget_usd < float("inf") and _price_known(cfg))
+    )
     base = urlsplit(cfg.llm_base_url)
     connection_ready = bool(base.scheme in ("https", "http") and base.hostname and (
         (gateway_mode and base.hostname in ("127.0.0.1", "localhost", "::1")) or (not gateway_mode and cfg.llm_api_key)

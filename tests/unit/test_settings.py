@@ -6,10 +6,13 @@ from types import SimpleNamespace
 from backend.api import main
 
 
-def test_provider_status_uses_task_models_and_billing(monkeypatch):
+def test_provider_status_uses_task_models_and_billing(tmp_path, monkeypatch):
     from backend.llm import client
 
     cfg = SimpleNamespace(
+        storage_dir=tmp_path,
+        instance_dir=tmp_path / "instance",
+        llm_mode="metered",
         llm_api_key="fixture-secret-not-real",
         llm_model="",
         embedding_model="",
