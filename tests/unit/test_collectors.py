@@ -78,6 +78,7 @@ def _assert_hn_collection(result, requested_paths, expected_ids):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["hackernews", "hn"])
 @pytest.mark.parametrize("initial_cursor", [{}, {"offset": 1000, "total": 5}, {"offset": "obsolete"}])
+@pytest.mark.parametrize("reuse_initial_cursor", [False, True], ids=["saved-cursor", "stale-cursor"])
 @pytest.mark.parametrize("rounds", [
     [([105, 104, 103, 102, 101], [105, 104]),
      ([106, 105, 104, 103, 102], [106, 105]),
@@ -85,7 +86,7 @@ def _assert_hn_collection(result, requested_paths, expected_ids):
     [([105, 104, 103], [105, 104]), ([105, 104, 103], [105, 104])],
     [([], []), ([106, 105, 104], [106, 105])],
 ])
-async def test_hackernews_tracks_head_across_rounds(hn_api, kind, initial_cursor, rounds):
+async def test_hackernews_tracks_head_across_rounds(hn_api, kind, initial_cursor, reuse_initial_cursor, rounds):
     responses, requested_paths = hn_api
     cursor = dict(initial_cursor)
     for ids, expected_ids in rounds:
@@ -95,7 +96,8 @@ async def test_hackernews_tracks_head_across_rounds(hn_api, kind, initial_cursor
         result = await collector_service.collect_source(kind, "", {"limit": 2}, cursor)
         _assert_hn_collection(result, requested_paths, expected_ids)
         assert cursor == original_cursor
-        cursor = result.cursor
+        # A concurrent cursor update may leave the legacy cursor in place.
+        cursor = dict(initial_cursor) if reuse_initial_cursor else result.cursor
 
 
 @pytest.mark.asyncio
