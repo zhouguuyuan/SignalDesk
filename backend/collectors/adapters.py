@@ -142,16 +142,16 @@ async def collect_hackernews(client: PublicHttpClient, url: str, options: dict, 
     ids = await _json(client, endpoint, options)
     if not isinstance(ids, list):
         raise HttpFetchError("Hacker News stories 响应格式错误")
-    start = int(cursor.get("offset", 0))
     limit = min(int(options.get("limit", 20)), 50)
     articles: list[ArticleInput] = []
-    for item_id in ids[start:start + limit]:
+    # newstories is a moving latest-ID window, not a persistent pagination snapshot.
+    for item_id in ids[:limit]:
         item = await _json(client, f"https://hacker-news.firebaseio.com/v0/item/{int(item_id)}.json", options)
         if isinstance(item, dict) and item.get("type") == "story":
             article = _article(item.get("url") or f"https://news.ycombinator.com/item?id={item_id}", item.get("title"), item.get("text", ""), author=item.get("by"), external_id=str(item_id), metrics={"points": float(item.get("score", 0)), "comments": float(item.get("descendants", 0))}, published_at=datetime.fromtimestamp(int(item.get("time", 0)), tz=timezone.utc) if item.get("time") else None)
             if article:
                 articles.append(article)
-    return CollectionResult(articles=articles, cursor={"offset": start + limit, "total": len(ids)})
+    return CollectionResult(articles=articles, cursor={})
 
 
 async def collect_github(client: PublicHttpClient, url: str, options: dict, cursor: dict) -> CollectionResult:
