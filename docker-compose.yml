@@ -1,5 +1,11 @@
 name: signaldesk
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -14,6 +20,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    logging: *default-logging
     restart: unless-stopped
 
   migrate:
@@ -23,6 +30,7 @@ services:
     environment:
       SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_DEPLOYMENT_MODE: compose
       SIGNALDESK_INSTANCE_DIR: /app/instance
       HOME: /app/home
       SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
@@ -34,6 +42,7 @@ services:
       - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
       db: {condition: service_healthy}
+    logging: *default-logging
     restart: "no"
 
   api:
@@ -44,10 +53,17 @@ services:
     environment:
       SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_DEPLOYMENT_MODE: compose
       SIGNALDESK_INSTANCE_DIR: /app/instance
       HOME: /app/home
       SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
     command: ["uv", "run", "--no-sync", "uvicorn", "backend.api.main:app", "--host", "0.0.0.0", "--port", "8188"]
+    healthcheck:
+      test: ["CMD", "uv", "run", "--no-sync", "python", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8188/api/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     volumes:
       - ${SIGNALDESK_INSTANCE_DIR:-.}/storage:/app/storage
       - ${SIGNALDESK_INSTANCE_DIR:-.}/config:/app/config
@@ -55,6 +71,7 @@ services:
       - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
       migrate: {condition: service_completed_successfully}
+    logging: *default-logging
     restart: unless-stopped
 
   worker:
@@ -65,6 +82,7 @@ services:
     environment:
       SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_DEPLOYMENT_MODE: compose
       SIGNALDESK_INSTANCE_DIR: /app/instance
       HOME: /app/home
       SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
@@ -76,6 +94,7 @@ services:
       - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
       migrate: {condition: service_completed_successfully}
+    logging: *default-logging
     restart: unless-stopped
 
   scheduler:
@@ -86,6 +105,7 @@ services:
     environment:
       SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_DEPLOYMENT_MODE: compose
       SIGNALDESK_INSTANCE_DIR: /app/instance
       HOME: /app/home
       SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
@@ -97,6 +117,7 @@ services:
       - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
       migrate: {condition: service_completed_successfully}
+    logging: *default-logging
     restart: unless-stopped
 
   feishu:
@@ -107,6 +128,7 @@ services:
     environment:
       SIGNALDESK_DATABASE_URL: postgresql+psycopg://signaldesk:${SIGNALDESK_POSTGRES_PASSWORD}@db:5432/signaldesk
       SIGNALDESK_STORAGE_DIR: /app/storage
+      SIGNALDESK_DEPLOYMENT_MODE: compose
       SIGNALDESK_INSTANCE_DIR: /app/instance
       HOME: /app/home
       SIGNALDESK_HTTP_PROXY: ${SIGNALDESK_HTTP_PROXY:-direct}
@@ -118,6 +140,7 @@ services:
       - ${SIGNALDESK_INSTANCE_DIR:-.}:/app/instance
     depends_on:
       migrate: {condition: service_completed_successfully}
+    logging: *default-logging
     restart: unless-stopped
 
   frontend:
@@ -130,9 +153,10 @@ services:
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "127.0.0.1:3100:3100"
+      - "127.0.0.1:${SIGNALDESK_HTTP_PORT:-3100}:3100"
     depends_on:
-      api: {condition: service_started}
+      api: {condition: service_healthy}
+    logging: *default-logging
     restart: unless-stopped
 
   caddy:
@@ -146,6 +170,7 @@ services:
       - caddy_config:/config
     depends_on:
       frontend: {condition: service_started}
+    logging: *default-logging
     restart: unless-stopped
 
 volumes:

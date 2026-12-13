@@ -44,6 +44,7 @@ from backend.api.key_portal import router as key_portal_router
 from backend.api.preferences import router as preferences_router
 from backend.api.pipeline import router as pipeline_router
 from backend.pipeline.config import RunSpec, snapshot_run_spec
+from backend.deployment import snapshot as deployment_snapshot
 
 app = FastAPI(title="SignalDesk", docs_url=None, redoc_url=None)
 app.include_router(auth_router)
@@ -88,6 +89,12 @@ def health():
         return {"status": "ok", "database": "ok"}
     except OperationalError:
         return JSONResponse(status_code=503, content={"status": "degraded", "database": "unavailable"})
+
+
+@app.get('/api/system/deployment')
+def deployment_status(user=Depends(current_user)):
+    require_admin(user)
+    return deployment_snapshot()
 
 
 @app.get("/api/events")

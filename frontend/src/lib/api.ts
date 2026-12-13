@@ -1,6 +1,7 @@
 import type { ApiErrorShape, AuthOptions, ContentPlan, EventDetail, EventFeedbackSummary, EventItem, EventTagSummary, Job, PipelineCatalog, PipelineConfigResponse, PipelineGraph, PluginItem, PluginsResponse, Settings, Source, Tag, TagPreference, User } from './types';
 
 import { siteConfig } from '@/config/site';
+import type { DeploymentSnapshot } from './deployment';
 
 let csrfToken: string | null = null;
 
@@ -36,6 +37,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  deployment: () => request<DeploymentSnapshot>('/api/system/deployment'),
   authOptions: () => request<AuthOptions>('/api/auth/options'),
   login: async (username: string, password: string) => {
     const data = await request<{ user: User; csrf_token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
