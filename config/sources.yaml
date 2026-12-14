@@ -1,4 +1,4 @@
-# 受信任的公开种子来源；凭据型 API 保持禁用，配置凭据后由管理员启用。
+# Trusted public seed sources; credential-based APIs stay disabled until an administrator enables them after configuring credentials.
 sources:
   - id: openai-news
     name: OpenAI News
@@ -48,7 +48,7 @@ sources:
     options:
       limit: 40
   - id: qbitai
-    name: 量子位
+    name: QbitAI
     kind: rss
     url: https://www.qbitai.com/feed
     region: domestic
@@ -57,7 +57,7 @@ sources:
     options:
       limit: 30
   - id: ithome
-    name: IT之家
+    name: IT Home
     kind: rss
     url: https://www.ithome.com/rss/
     region: domestic

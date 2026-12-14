@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   backend-and-renderer:
-    name: Python Lint、单元测试与渲染器
+    name: Python lint, unit tests, and renderer
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -31,26 +31,26 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: renderer/package-lock.json
-      - name: 安装锁定 Python 依赖
+      - name: Install locked Python dependencies
         run: uv sync --frozen
-      - name: Ruff 静态检查
+      - name: Ruff lint
         run: uv run --no-sync ruff check backend tests scripts
-      - name: 后端单元测试
+      - name: Backend unit tests
         run: uv run --no-sync pytest -q tests/unit
-      - name: 离线阶段重放检查
+      - name: Offline stage replay checks
         run: |
           uv run --no-sync python -m scripts.stage_fixture --out storage/ci-stage-input.json
           uv run --no-sync python -m backend.cli stage run export \
             --input storage/ci-stage-input.json \
             --out storage/ci-stage-output \
             --outputs scripts,subtitles
-      - name: 安装渲染器依赖并测试
+      - name: Install renderer dependencies and test
         run: |
           npm --prefix renderer ci
           node --test renderer/tests/layouts.test.mjs renderer/tests/export.test.mjs
 
   frontend:
-    name: 前端类型检查、构建与 E2E
+    name: Frontend type checks, build, and E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -64,15 +64,15 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: 安装前端依赖
+      - name: Install frontend dependencies
         run: npm --prefix frontend ci
-      - name: 类型检查与生产构建
+      - name: Type checks and production build
         run: |
           npm --prefix frontend run typecheck
           npm --prefix frontend run build
-      - name: 安装 Playwright Chromium
+      - name: Install Playwright Chromium
         run: cd frontend && npx playwright install --with-deps chromium
-      - name: 运行 Mock E2E 回归
+      - name: Run mock E2E regressions
         run: |
           cd frontend && npx playwright test \
             tests/navigation-flow.spec.ts \

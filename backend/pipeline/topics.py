@@ -1,7 +1,7 @@
-"""活动主题 profile 的确定性辅助函数。
+"""Deterministic helpers for the active topic profile.
 
-主题配置的唯一来源是 ``get_pipeline_config().topic``；本模块只负责把配置
-转换为采集查询、文章准入和标签种子所需的稳定值，不读取第二套配置。
+The sole source of topic configuration is ``get_pipeline_config().topic``. This module
+converts it to stable collection queries, article eligibility rules, and tag seeds without reading a second configuration.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class TopicProfile:
 
 
 def active_topic(config: PipelineConfig | TopicConfig | None = None) -> TopicProfile:
-    """返回活动 profile；不传参数时必须从实例配置唯一入口读取。"""
+    """Return the active profile, using the sole instance configuration entry point when no argument is given."""
     if config is None:
         pipeline = get_pipeline_config()
         topic = pipeline.topic
@@ -61,7 +61,7 @@ def active_topic(config: PipelineConfig | TopicConfig | None = None) -> TopicPro
 
 
 def effective_minimum_importance(fallback: float) -> float:
-    """解析选题重要性阈值；实例配置优先，旧部署回退 scoring 配置。"""
+    """Resolve the importance threshold from instance configuration, falling back to scoring configuration for legacy deployments."""
     if instance_path().exists():
         return active_topic().minimum_importance
     return float(fallback)
@@ -75,7 +75,7 @@ def _normalise(value: str) -> str:
 def _terms(values: tuple[str, ...] | list[str]) -> tuple[str, ...]:
     result: list[str] = []
     for value in values:
-        # 查询表达式常用逗号/OR；拆开后仍按字面匹配，避免引入正则语义。
+        # Split comma/OR query expressions, retaining literal matching rather than introducing regex semantics.
         pieces = re.split(r"\s+(?:OR|or)\s+|[,，]", value)
         for piece in pieces:
             term = _normalise(piece)
@@ -85,34 +85,34 @@ def _terms(values: tuple[str, ...] | list[str]) -> tuple[str, ...]:
 
 
 def topic_terms(profile: TopicProfile) -> tuple[str, ...]:
-    """返回用于正文准入的 include 词；没有 include 时回退到主题名。"""
+    """Return inclusion terms for article eligibility, falling back to the topic name when none are configured."""
     terms = _terms(profile.include)
     if terms:
         return terms
-    # query 是采集端查询表达式，只有在没有显式 include 时才作为文章准入回退。
+    # query is a collector expression; use it for article eligibility only when no explicit include terms exist.
     query_terms = _terms((profile.query,))
     return query_terms or _terms((profile.name,))
 
 
 def match_topic(title: str, content: str, profile: TopicProfile | None = None) -> dict[str, Any]:
-    """对非 AI profile 执行可解释的字面规则，不生成质量或热度分数。"""
+    """Apply explainable literal rules to non-AI profiles without generating quality or popularity scores."""
     profile = profile or active_topic()
     if profile.is_ai:
-        return {"matched": None, "reason": "AI profile 使用既有编辑选题规则", "term": None}
+        return {"matched": None, "reason": "The AI profile uses established editorial selection rules", "term": None}
     text = _normalise(f"{title}\n{content}")[:10000]
     excluded = _terms(profile.exclude)
     excluded_hit = next((term for term in excluded if term in text), None)
     if excluded_hit:
-        return {"matched": False, "reason": f"命中排除词：{excluded_hit}", "term": excluded_hit}
+        return {"matched": False, "reason": f"Matched excluded term: {excluded_hit}", "term": excluded_hit}
     terms = topic_terms(profile)
     included_hit = next((term for term in terms if term in text), None)
     if included_hit:
-        return {"matched": True, "reason": f"命中主题词：{included_hit}", "term": included_hit}
-    return {"matched": False, "reason": "标题/导语未命中活动主题词", "term": None}
+        return {"matched": True, "reason": f"Matched topic term: {included_hit}", "term": included_hit}
+    return {"matched": False, "reason": "The title and lead do not match active topic terms", "term": None}
 
 
 def source_query(profile: TopicProfile | None = None) -> str | None:
-    """给支持查询参数的 adapter 返回活动查询；AI 未配置时保留旧默认查询。"""
+    """Return the active query for query-capable adapters; preserve the legacy default for an unconfigured AI query."""
     profile = profile or active_topic()
     if profile.query:
         return profile.query
@@ -123,7 +123,7 @@ def source_query(profile: TopicProfile | None = None) -> str | None:
 
 
 def topic_tag_slugs(profile: TopicProfile | None = None) -> tuple[tuple[str, str], ...]:
-    """返回活动主题所需的稳定自定义标签 slug/name 对。"""
+    """Return stable custom tag slug/name pairs for the active topic."""
     profile = profile or active_topic()
     if profile.is_ai:
         return ()
@@ -137,7 +137,7 @@ def topic_tag_slugs(profile: TopicProfile | None = None) -> tuple[tuple[str, str
         if not slug:
             digest = hashlib.sha1(_normalise(label).encode("utf-8")).hexdigest()[:12]
             slug = "topic-" + digest
-        # 自定义标签统一加 topic- 前缀，避免覆盖历史 AI 标签或人工标签。
+        # Prefix custom tags with topic- to avoid overwriting historical AI tags or manually created tags.
         if not slug.startswith("topic-"):
             slug = "topic-" + slug
         pair = (slug[:80], label[:100])

@@ -30,10 +30,10 @@ async def test_worker_timeout_has_actionable_failure(runtime,monkeypatch):
     async def slow(task): await asyncio.sleep(1)
     monkeypatch.setattr(worker,'perform',slow)
     await worker.run_one({'id':'fixture','kind':'collect','attempt_token':1,'event_id':None})
-    assert runtime['status']=='failed' and '超时' in runtime['error']
+    assert runtime['status']=='failed' and 'timed out' in runtime['error']
 
 async def test_worker_missing_config_is_blocked(runtime,monkeypatch):
-    async def missing(task): raise NotConfigured('测试：缺少模型配置')
+    async def missing(task): raise NotConfigured('Fixture: model configuration missing')
     monkeypatch.setattr(worker,'perform',missing)
     await worker.run_one({'id':'fixture','kind':'research','attempt_token':1,'event_id':None})
     assert runtime['blocked'] is True and runtime['retryable'] is False
@@ -41,7 +41,7 @@ async def test_worker_missing_config_is_blocked(runtime,monkeypatch):
 @pytest.mark.parametrize("retryable,kind,expected", [(True, "collect", True), (False, "collect", False), (True, "notify", False)])
 async def test_wrapped_fetch_error_classification(runtime, monkeypatch, retryable, kind, expected):
     async def failed(task):
-        error = worker.HttpFetchError("固定测试网络错误")
+        error = worker.HttpFetchError("Fixture network error")
         error.retryable = retryable
         raise error
     monkeypatch.setattr(worker, "perform", failed)
@@ -75,7 +75,7 @@ def test_render_cleanup_preserves_unowned_or_uncertain_data(monkeypatch, tmp_pat
     marker.write_text(json.dumps({"job_id": "job", "attempt_token": 1, "plan_version_id": "plan"}))
     @contextmanager
     def unavailable():
-        raise RuntimeError("数据库暂不可用，提交状态未知")
+        raise RuntimeError("Database temporarily unavailable; commit status unknown")
         yield
     monkeypatch.setattr(worker, "db_session", unavailable)
     worker.reconcile_render_attempt(final, job_id="job", token=1, plan_id="plan")

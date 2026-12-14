@@ -27,7 +27,7 @@ def test_backup_refuses_running_apps_before_creating_output(tmp_path, monkeypatc
         deploy, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, b"db\nworker\n", b"")
     )
     output = tmp_path / "backup"
-    with pytest.raises(ValueError, match="停止"):
+    with pytest.raises(ValueError, match="stop all application writers"):
         deploy.backup(instance, output)
     assert not output.exists()
 

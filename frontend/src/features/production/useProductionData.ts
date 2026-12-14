@@ -27,7 +27,7 @@ export function useProductionData() {
       setEventTotal(eventData.total);
       setError('');
     } catch (err) {
-      if (mountedRef.current && requestVersion === requestVersionRef.current) setError(err instanceof ApiError ? err.message : '读取生产状态失败。');
+      if (mountedRef.current && requestVersion === requestVersionRef.current) setError(err instanceof ApiError ? err.message : 'Could not load production status.');
     } finally {
       if (mountedRef.current && requestVersion === requestVersionRef.current) setLoading(false);
     }
@@ -48,7 +48,7 @@ export function useProductionData() {
       await api.retryJob(id);
       await load();
     } catch (err) {
-      if (mountedRef.current) setError(err instanceof ApiError ? err.message : '重试失败。');
+      if (mountedRef.current) setError(err instanceof ApiError ? err.message : 'Could not retry.');
     } finally {
       if (mountedRef.current) setRetrying('');
     }

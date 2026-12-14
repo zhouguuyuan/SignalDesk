@@ -14,21 +14,21 @@ from backend.settings import ROOT
 _STRATEGIES = (
     {
         "id": "ai_major",
-        "name": "AI 重大事件",
-        "description": "只收录已有编辑规则识别的 AI 模型、能力、研究、行业或产品重大事件。",
+        "name": "Major AI events",
+        "description": "Includes major AI model, capability, research, industry, or product events identified by the established editorial rules.",
         "categories": (
-            {"id": "model_release", "name": "模型发布"},
-            {"id": "major_capability", "name": "重大能力"},
-            {"id": "research_breakthrough", "name": "研究突破"},
-            {"id": "major_industry", "name": "重大行业"},
-            {"id": "major_product", "name": "重大产品"},
+            {"id": "model_release", "name": "Model releases"},
+            {"id": "major_capability", "name": "Major capabilities"},
+            {"id": "research_breakthrough", "name": "Research breakthroughs"},
+            {"id": "major_industry", "name": "Major industry developments"},
+            {"id": "major_product", "name": "Major products"},
         ),
     },
     {
         "id": "keywords",
-        "name": "关键词主题",
-        "description": "按包含词与排除词筛选主题，不推断重大性或通知资格。",
-        "categories": ({"id": "topic_match", "name": "主题匹配"},),
+        "name": "Keyword topics",
+        "description": "Filters topics by included and excluded terms without inferring significance or notification eligibility.",
+        "categories": ({"id": "topic_match", "name": "Topic match"},),
     },
 )
 
@@ -43,20 +43,20 @@ def load_topic_presets(path: Path | None = None) -> list[dict[str, Any]]:
     try:
         payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as exc:
-        raise ValueError("主题预设文件无法读取") from exc
+        raise ValueError("Cannot read the topic preset file") from exc
     entries = payload.get("presets") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
-        raise ValueError("主题预设必须是 presets 数组")
+        raise ValueError("Topic presets must be provided as a presets array")
     result: list[dict[str, Any]] = []
     seen: set[str] = set()
     for entry in entries:
         if not isinstance(entry, dict):
-            raise ValueError("主题预设条目必须是对象")
+            raise ValueError("Each topic preset must be an object")
         preset_id = str(entry.get("id") or "").strip()
         name = str(entry.get("name") or "").strip()
         description = str(entry.get("description") or "").strip()
         if not preset_id or preset_id in seen or not name or not description:
-            raise ValueError("主题预设 id、名称和描述必须唯一且非空")
+            raise ValueError("Topic presets require unique, nonempty IDs and nonempty names and descriptions")
         topic = TopicConfig.model_validate(entry.get("topic"))
         seen.add(preset_id)
         result.append({

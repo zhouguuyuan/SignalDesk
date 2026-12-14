@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { resolveOutputFile } from '../render.mjs';
 
-test('输出文件只能位于输出目录内', () => {
+test('Output files must stay inside the export directory', () => {
   const root = '/tmp/signaldesk-render-test';
   assert.equal(resolveOutputFile(root, 'presentation/landscape.pptx'), path.join(root, 'presentation/landscape.pptx'));
-  assert.throws(() => resolveOutputFile(root, '../outside.pptx'), /输出路径越界/);
+  assert.throws(() => resolveOutputFile(root, '../outside.pptx'), /Output path escapes/);
 });
 
-test('禁止将根目录作为输出目录', () => {
+test('The filesystem root cannot be an output directory', () => {
   assert.equal(path.parse('/').root, '/');
 });

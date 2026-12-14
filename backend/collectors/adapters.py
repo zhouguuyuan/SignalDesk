@@ -1,4 +1,4 @@
-"""公开来源适配器：RSS、站点地图、官方 API 和变更检测。"""
+"""Public-source adapters for RSS, sitemaps, official APIs, and change detection."""
 from __future__ import annotations
 
 import json
@@ -82,7 +82,7 @@ def parse_sitemap(body: bytes, base_url: str, *, limit: int = 100) -> list[Artic
     try:
         root = ElementTree.fromstring(body)
     except ElementTree.ParseError as exc:
-        raise HttpFetchError("站点地图 XML 无法解析") from exc
+        raise HttpFetchError("Cannot parse sitemap XML") from exc
     articles: list[ArticleInput] = []
     for node in root.iter():
         if node.tag.rsplit("}", 1)[-1] != "url":
@@ -134,14 +134,14 @@ async def _json(client: PublicHttpClient, url: str, options: dict, *, headers: d
     try:
         return json.loads(response.text)
     except json.JSONDecodeError as exc:
-        raise HttpFetchError("官方 API 返回的 JSON 无法解析") from exc
+        raise HttpFetchError("Cannot parse JSON returned by the official API") from exc
 
 
 async def collect_hackernews(client: PublicHttpClient, url: str, options: dict, cursor: dict) -> CollectionResult:
     endpoint = url or "https://hacker-news.firebaseio.com/v0/newstories.json"
     ids = await _json(client, endpoint, options)
     if not isinstance(ids, list):
-        raise HttpFetchError("Hacker News stories 响应格式错误")
+        raise HttpFetchError("Invalid Hacker News stories response format")
     start = int(cursor.get("offset", 0))
     limit = min(int(options.get("limit", 20)), 50)
     articles: list[ArticleInput] = []
@@ -162,7 +162,7 @@ async def collect_github(client: PublicHttpClient, url: str, options: dict, curs
     endpoint = url or "https://api.github.com/repos/github/roadmap/releases"
     payload = await _json(client, endpoint, options, headers=headers)
     if not isinstance(payload, list):
-        raise HttpFetchError("GitHub API 响应格式错误")
+        raise HttpFetchError("Invalid GitHub API response format")
     articles = []
     for item in payload[: min(int(options.get("limit", 30)), 100)]:
         if not isinstance(item, dict):
@@ -177,7 +177,7 @@ async def collect_huggingface(client: PublicHttpClient, url: str, options: dict,
     endpoint = url or "https://huggingface.co/api/daily_papers"
     payload = await _json(client, endpoint, options)
     if not isinstance(payload, list):
-        raise HttpFetchError("Hugging Face API 响应格式错误")
+        raise HttpFetchError("Invalid Hugging Face API response format")
     articles = []
     for item in payload[: min(int(options.get("limit", 30)), 100)]:
         paper = item.get("paper", item) if isinstance(item, dict) else {}
@@ -194,7 +194,7 @@ async def collect_newsnow(client: PublicHttpClient, url: str, options: dict, cur
     payload = await _json(client, url, options)
     rows = payload.get("items", payload.get("data", [])) if isinstance(payload, dict) else payload
     if not isinstance(rows, list):
-        raise HttpFetchError("NewsNow 响应格式错误")
+        raise HttpFetchError("Invalid NewsNow response format")
     articles = []
     for row in rows[: int(options.get("limit", 50))]:
         if not isinstance(row, dict):
@@ -208,7 +208,7 @@ async def collect_newsnow(client: PublicHttpClient, url: str, options: dict, cur
 async def collect_reddit(client: PublicHttpClient, url: str, options: dict, cursor: dict) -> CollectionResult:
     token = options.get("token")
     if not token:
-        raise NotConfigured("Reddit 官方 API 需要 SIGNALDESK_REDDIT_ACCESS_TOKEN")
+        raise NotConfigured("The official Reddit API requires SIGNALDESK_REDDIT_ACCESS_TOKEN")
     payload = await _json(client, url or "https://oauth.reddit.com/r/artificial/new?raw_json=1", options, headers={"Authorization": f"Bearer {token}", "User-Agent": "PublicSourceCollector/1.0"})
     children = ((payload.get("data") or {}).get("children") or []) if isinstance(payload, dict) else []
     articles = []
@@ -223,7 +223,7 @@ async def collect_reddit(client: PublicHttpClient, url: str, options: dict, curs
 async def collect_x(client: PublicHttpClient, url: str, options: dict, cursor: dict) -> CollectionResult:
     token = options.get("token")
     if not token:
-        raise NotConfigured("X 官方 API 需要 SIGNALDESK_X_BEARER_TOKEN")
+        raise NotConfigured("The official X API requires SIGNALDESK_X_BEARER_TOKEN")
     params = "tweet.fields=created_at,public_metrics,author_id&max_results=" + str(min(int(options.get("limit", 20)), 100))
     query = options.get("query")
     if query:
@@ -250,14 +250,14 @@ async def collect_x(client: PublicHttpClient, url: str, options: dict, cursor: d
 async def collect_changedetection(client: PublicHttpClient, url: str, options: dict, cursor: dict) -> CollectionResult:
     token = options.get("token")
     if not token:
-        raise NotConfigured("changedetection API 需要配置来源 token")
+        raise NotConfigured("The changedetection API requires a configured source token")
     payload = await _json(client, url, options, headers={"x-api-key": token})
     rows = payload if isinstance(payload, list) else payload.get("items", payload.get("data", [])) if isinstance(payload, dict) else []
     articles = []
     for row in rows:
         if not isinstance(row, dict):
             continue
-        article = _article(row.get("url") or row.get("watch_url", ""), row.get("title") or "页面变更", row.get("body") or row.get("diff") or "", external_id=str(row.get("id", "")), published_at=_date(row.get("date")))
+        article = _article(row.get("url") or row.get("watch_url", ""), row.get("title") or "Page changed", row.get("body") or row.get("diff") or "", external_id=str(row.get("id", "")), published_at=_date(row.get("date")))
         if article:
             articles.append(article)
     return CollectionResult(articles=articles, cursor={"last_checked": datetime.now(timezone.utc).isoformat()})

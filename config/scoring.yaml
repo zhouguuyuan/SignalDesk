@@ -12,7 +12,7 @@ thresholds:
   medium: 70
   low: 50
 coverage: 0.5
-# 热度无历史校准时保持 null；国内缺失不按零计算。
+# Popularity stays null without historical calibration; missing domestic data is not counted as zero.
 selection:
   version: ai-major-v1
   min_importance: 80

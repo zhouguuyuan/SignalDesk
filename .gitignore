@@ -1,4 +1,4 @@
-# 秘密配置；公开示例必须显式保留。
+# Secret configuration; public examples must be kept explicitly.
 .env
 .env.*
 !.env.example
@@ -9,7 +9,7 @@
 *.crt
 credentials.json
 
-# 私人交接、会话、运行数据和验收材料。
+# Private handoffs, sessions, runtime data, and acceptance material.
 /HANDOFF*.md
 *.jsonl
 /storage/*
@@ -28,7 +28,7 @@ plugins.local.json
 *.log
 /scripts/local_ami_credentials.py
 
-# 本机工具与生成文件。
+# Local tools and generated files.
 .venv/
 .claude/
 .omc/

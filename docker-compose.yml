@@ -12,7 +12,7 @@ services:
     environment:
       POSTGRES_DB: signaldesk
       POSTGRES_USER: signaldesk
-      POSTGRES_PASSWORD: ${SIGNALDESK_POSTGRES_PASSWORD:?请先运行 scripts/dev init}
+      POSTGRES_PASSWORD: ${SIGNALDESK_POSTGRES_PASSWORD:?run scripts/dev init first}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

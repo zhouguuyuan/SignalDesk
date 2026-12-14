@@ -9,7 +9,7 @@ from backend.api.auth import passwords
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SignalDesk 管理入口")
+    parser = argparse.ArgumentParser(description="SignalDesk management CLI")
     commands = parser.add_subparsers(dest="command", required=True)
     user = commands.add_parser("user").add_subparsers(dest="user_command", required=True)
     create = user.add_parser("create")
@@ -21,77 +21,77 @@ def main():
     bind.add_argument("--tenant-key", required=True)
     set_password = user.add_parser("set-password")
     set_password.add_argument("--username", required=True)
-    commands.add_parser("registration-key-hash", help="隐藏输入并输出注册码的 Argon2 哈希")
+    commands.add_parser("registration-key-hash", help="Read a registration key without echoing it and print its Argon2 hash")
     collect = commands.add_parser("collect")
     collect.add_argument("--source", required=True)
     commands.add_parser("seed")
-    commands.add_parser("pipeline-config", help="查看脱敏的有效流水线配置")
-    stage = commands.add_parser("stage", help="独立调试阶段，不启动采集和调度器").add_subparsers(dest="stage_command", required=True)
+    commands.add_parser("pipeline-config", help="Show effective pipeline configuration with secrets redacted")
+    stage = commands.add_parser("stage", help="Debug a stage independently without starting collection or scheduling").add_subparsers(dest="stage_command", required=True)
     stage_run = stage.add_parser("run")
     stage_run.add_argument("stage", choices=["ppt", "narration", "export", "video"])
-    stage_run.add_argument("--input", required=True, help="明确标记的 plan/report 或视频输入 JSON")
+    stage_run.add_argument("--input", required=True, help="Clearly labeled plan/report or video input JSON")
     stage_run.add_argument("--out", required=True)
     stage_run.add_argument("--plugin", default="builtin")
     stage_run.add_argument("--variant", choices=["60s", "90s", "5min"], default="90s")
     stage_run.add_argument("--outputs", default="scripts,subtitles")
     stage_run.add_argument("--prompt-file")
     stage_run.add_argument("--audio")
-    stage_run.add_argument("--live", action="store_true", help="显式允许按现有预算调用所选外部模型")
-    reassess = commands.add_parser("selection-reassess", help="只重评选题元数据，不采集/推理/通知")
+    stage_run.add_argument("--live", action="store_true", help="Explicitly allow calls to the selected external model within the existing budget")
+    reassess = commands.add_parser("selection-reassess", help="Reassess story metadata only, without collection, inference, or notifications")
     reassess.add_argument("--dry-run", action="store_true")
     reassess.add_argument("--batch-size", type=int, default=100)
     reassess.add_argument("--limit", type=int)
     reassess.add_argument("--after", default="")
-    commands.add_parser("tags-seed", help="初始化缺失标签，不覆盖人工修改")
-    backfill = commands.add_parser("tags-backfill", help="仅从已有内容回填标签，不推理/通知")
+    commands.add_parser("tags-seed", help="Initialize missing tags without overwriting manual edits")
+    backfill = commands.add_parser("tags-backfill", help="Backfill tags from existing content without inference or notifications")
     backfill.add_argument("--dry-run", action="store_true")
     backfill.add_argument("--batch-size", type=int, default=100)
     backfill.add_argument("--limit", type=int)
     backfill.add_argument("--after", default="")
-    backfill.add_argument("--reclassify", action="store_true", help="重新归类已有标签（也会改变旧反馈归因）")
+    backfill.add_argument("--reclassify", action="store_true", help="Reclassify existing tags (also changes attribution of historical feedback)")
     args = parser.parse_args()
     if args.command == "user":
         if args.user_command == "create":
-            username = args.username or input("用户名：").strip()
+            username = args.username or input("Username:").strip()
             if not username or len(username) > 100:
-                parser.error("用户名长度必须在 1—100 字符")
-            password = getpass.getpass("密码（至少 12 位）：")
+                parser.error("Username must contain 1–100 characters")
+            password = getpass.getpass("Password (at least 12 characters):")
             if len(password) < 12:
-                parser.error("密码至少 12 位")
-            if password != getpass.getpass("再次输入密码："):
-                parser.error("两次密码不一致")
+                parser.error("Password must contain at least 12 characters")
+            if password != getpass.getpass("Confirm password:"):
+                parser.error("The passwords do not match")
             with db_session() as session:
                 if session.scalar(select(User).where(User.username == username)):
-                    parser.error("用户名已存在")
+                    parser.error("Username already exists")
                 session.add(User(username=username, password_hash=passwords.hash(password), role=args.role))
-            print("账号已创建。")
+            print("Account created.")
         elif args.user_command == "bind-feishu":
             with db_session() as session:
                 user = session.scalar(select(User).where(User.username == args.username))
                 if not user:
-                    parser.error("用户不存在")
+                    parser.error("User not found")
                 user.feishu_open_id = args.open_id
                 user.feishu_tenant_key = args.tenant_key
-            print("飞书成员绑定已更新。")
+            print("Feishu member mapping updated.")
         elif args.user_command == "set-password":
-            password = getpass.getpass("新密码（至少 12 位）：")
+            password = getpass.getpass("New password (at least 12 characters):")
             if len(password) < 12 or len(password) > 1024:
-                parser.error("密码长度必须在 12—1024 字符")
-            if password != getpass.getpass("再次输入新密码："):
-                parser.error("两次密码不一致")
+                parser.error("Password must contain 12–1024 characters")
+            if password != getpass.getpass("Confirm new password:"):
+                parser.error("The passwords do not match")
             with db_session() as session:
                 user = session.scalar(select(User).where(User.username == args.username))
                 if not user:
-                    parser.error("用户不存在")
+                    parser.error("User not found")
                 user.password_hash = passwords.hash(password)
                 session.execute(delete(Session).where(Session.user_id == user.id))
-            print("密码已更新，旧会话已失效。")
+            print("Password updated; old sessions invalidated.")
     elif args.command == "registration-key-hash":
-        registration_key = getpass.getpass("注册码：")
+        registration_key = getpass.getpass("Registration key:")
         if not registration_key or len(registration_key) > 1024:
-            parser.error("注册码长度必须在 1—1024 字符")
-        if registration_key != getpass.getpass("再次输入注册码："):
-            parser.error("两次注册码不一致")
+            parser.error("Registration key must contain 1–1024 characters")
+        if registration_key != getpass.getpass("Confirm registration key:"):
+            parser.error("The registration keys do not match")
         print(passwords.hash(registration_key))
     elif args.command == "pipeline-config":
         from backend.pipeline.config import public_config
@@ -105,7 +105,7 @@ def main():
         out = Path(args.out).resolve()
         instruction = Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else ""
         if len(instruction) > 8000:
-            parser.error("附加 prompt 不能超过 8000 字")
+            parser.error("Additional prompts must not exceed 8000 characters")
         if args.stage == "video":
             from backend.content.video import compose_video
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +116,7 @@ def main():
             report = ResearchReport.model_validate(payload["report"])
             validate_plan_against_report(plan, report)
             if out.exists() and any(out.iterdir()):
-                parser.error("输出目录必须为空，拒绝覆盖用户文件")
+                parser.error("Output directory must be empty; user files will not be overwritten")
             out.mkdir(parents=True, exist_ok=True)
             if args.stage == "ppt":
                 from backend.plugins import render_presentation
@@ -125,7 +125,7 @@ def main():
             elif args.stage == "narration":
                 if args.plugin == "builtin":
                     if not args.live:
-                        parser.error("内置口播重写会调用模型；请显式 --live 并配置预算，或选择本地命令插件")
+                        parser.error("Built-in narration rewriting calls a model; explicitly pass --live and configure a budget, or choose a local command plugin")
                     from backend.pipeline.narration import rewrite_narration
                     updated = asyncio.run(rewrite_narration(plan, report, instruction))
                 else:
@@ -145,7 +145,7 @@ def main():
         from backend.events.service import seed_sources
 
         seed_sources()
-        print("来源配置已导入，已有运行状态保留。")
+        print("Source configuration imported; existing runtime state preserved.")
     elif args.command == "selection-reassess":
         from backend.scoring.reassess import reassess_selection
 
@@ -160,7 +160,7 @@ def main():
 
         with db_session() as session:
             seed_tags(session)
-        print("缺失标签已初始化，人工修改保留。")
+        print("Missing tags initialized; manual edits preserved.")
     elif args.command == "tags-backfill":
         from backend.events.tagging import backfill_tags
 

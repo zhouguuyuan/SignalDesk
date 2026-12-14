@@ -1,4 +1,5 @@
-"""AI 与自定义主题 profile 的确定性准入测试。"""
+# Deliberate multilingual input coverage; product copy and test descriptions are English.
+"""Deterministic eligibility for AI and custom topic profiles, including Unicode input data."""
 from backend.pipeline.config import PipelineConfig, TopicConfig
 from backend.pipeline import topics
 from backend.preferences.service import classify
@@ -62,7 +63,7 @@ def test_generic_profile_matches_include_and_rejects_exclude(monkeypatch):
     assert accepted["topic_id"] == "climate"
     assert accepted["topic_admitted"] and accepted["recommended"]
     assert accepted["importance"] is None
-    assert "重大性" in accepted["reason"]
+    assert "significance" in accepted["reason"]
     assert not rejected["topic_admitted"]
     assert rejected["ai_relevant"] is False
     assert not notification_allowed(accepted, {"score": 100, "coverage": 1}, "official")

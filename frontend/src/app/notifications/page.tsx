@@ -16,7 +16,7 @@ export default function NotificationsPage() {
       setWebUrl(settings.providers?.ntfy?.web_url || '');
       setError('');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '读取通知设置失败。');
+      setError(err instanceof ApiError ? err.message : 'Could not load notification settings.');
     } finally {
       setLoading(false);
     }
@@ -26,21 +26,21 @@ export default function NotificationsPage() {
   if (error) return <div className="page"><ErrorState message={error} onRetry={load} /></div>;
 
   return <div className="page">
-    <header className="page-header"><div><p className="eyebrow">工作台 / 通知</p><h1>团队通知</h1><p className="lede">每 150 分钟发现新候选。通知只引导查看，确认制作并认领后才会启动研究和素材生产。</p></div></header>
-    <Panel title="仅密钥通知中心" action={<Bell size={18} />}>
-      {webUrl ? <><p>通知中心与工作台分别使用团队密钥登录，不需要用户名。进入后订阅 <strong>signaldesk</strong>，在设置中启用“后台通知 / Background notifications”。</p><a className="button button-primary" href={webUrl} target="_blank" rel="noreferrer">打开通知中心 <ExternalLink size={15} /></a></> : <EmptyState title="通知网页地址未配置" body="请管理员设置非秘密的 SIGNALDESK_NTFY_PUBLIC_URL；不要把程序发布 token 或内网地址填写到浏览器。" />}
+    <header className="page-header"><div><p className="eyebrow">Workspace / Notifications</p><h1>Team notifications</h1><p className="lede">Discover new candidates every 150 minutes. Notifications invite review; research and asset production start only after someone confirms production and claims the story.</p></div></header>
+    <Panel title="Key-only notification center" action={<Bell size={18} />}>
+      {webUrl ? <><p>Sign in to the notification center and workspace separately with your team key; no username is needed. Subscribe to <strong>signaldesk</strong> and enable “Background notifications” in settings.</p><a className="button button-primary" href={webUrl} target="_blank" rel="noreferrer">Open notification center <ExternalLink size={15} /></a></> : <EmptyState title="Notification URL not configured" body="Ask an administrator to configure the non-secret SIGNALDESK_NTFY_PUBLIC_URL. Never enter a publishing token or private network address in the browser." />}
     </Panel>
-    <Panel title="Android 手机">
-      <ol><li>使用 Chrome 等支持 Web Push 的浏览器打开通知中心，输入团队密钥。</li><li>订阅 signaldesk，启用后台通知，并在系统弹窗中允许通知。可通过浏览器菜单“安装应用”或“添加到主屏幕”。</li><li>确认系统没有禁用此站点/应用的通知，关闭页面后用明确标注的验收通知测试锁屏送达。</li></ol>
+    <Panel title="Android devices">
+      <ol><li>Open the notification center in a Web Push-capable browser such as Chrome and enter your team key.</li><li>Subscribe to signaldesk, enable background notifications, and allow notifications in the system prompt. Use the browser menu to install the app or add it to your home screen.</li><li>Check that system settings allow notifications for this site or app. Close the page and verify lock-screen delivery with a clearly labeled test notification.</li></ol>
     </Panel>
     <Panel title="iPhone / iPad">
-      <ol><li>需要 iOS/iPadOS 16.4 或更新版本。用 Safari 打开通知中心，通过分享菜单“添加到主屏幕”。</li><li>从主屏幕图标打开 PWA；如提示登录，再输入团队密钥。订阅 signaldesk，在 PWA 内开启后台通知并允许系统通知。</li><li>普通 Safari 标签页不作为后台推送保证。锁屏后测试真实通知，并检查专注模式、通知权限和网络。</li></ol>
+      <ol><li>Requires iOS/iPadOS 16.4 or later. Open the notification center in Safari and choose “Add to Home Screen” from the share menu.</li><li>Open the PWA from its home-screen icon and enter the team key if prompted. Subscribe to signaldesk, enable background notifications in the PWA, and allow system notifications.</li><li>An ordinary Safari tab does not guarantee background delivery. Test an actual notification with the screen locked and check Focus mode, notification permissions, and connectivity.</li></ol>
     </Panel>
-    <Panel title="权限与送达边界">
-      <p>后台推送通过浏览器厂商中转，通知内容加密；HTTP 提交成功不等于手机已收到。浏览器权限由每台设备单独授权，工作台不能远程替你开启。</p>
-      <p>网页退出或会话到期不会自动撤销已经建立的设备推送订阅。停用此设备前，请在通知中心关闭后台通知或取消订阅；必要时在系统设置中撤销该站点通知权限。会话过期后读取消息或续订需重新输入密钥，长期不打开应用的订阅也可能过期。</p>
-      <p>免费采集、去重评分和候选推送自动运行；研究、分镜和三时长横竖 PPT 在人工认领后生成。素材由团队核查并人工发布。</p>
-      <Link className="button button-secondary" href="/production">查看生产进度</Link>
+    <Panel title="Permissions and delivery boundaries">
+      <p>Background pushes are relayed by the browser vendor with encrypted notification content. Successful HTTP submission does not establish delivery to a phone. Each device grants browser permission independently; the workspace cannot enable it remotely.</p>
+      <p>Signing out or session expiry does not automatically revoke an existing device push subscription. Before retiring a device, disable background notifications or unsubscribe in the notification center; revoke site notification permission in system settings if needed. Reading messages or renewing a subscription after session expiry requires the key again. Subscriptions may also expire after prolonged inactivity.</p>
+      <p>Free collection, deduplication, scoring, and candidate notifications run automatically. Research, storyboards, and landscape/portrait slides in three durations are generated after a person claims the story. The team verifies and publishes the assets manually.</p>
+      <Link className="button button-secondary" href="/production">View production progress</Link>
     </Panel>
   </div>;
 }

@@ -1,4 +1,4 @@
-"""事件评分。"""
+"""Event scoring."""
 
 from .ranker import score_event
 

@@ -14,4 +14,4 @@ async def test_report_requires_configured_llm(monkeypatch):
         raise NotConfigured("test")
     monkeypatch.setattr("backend.research.workflows.complete_json", missing)
     with pytest.raises(NotConfigured):
-        await build_report("e", "标题", [{"id": "a", "url": "https://example.com", "title": "标题", "content": "正文"}])
+        await build_report("e", "Headline", [{"id": "a", "url": "https://example.com", "title": "Headline", "content": "Body text"}])

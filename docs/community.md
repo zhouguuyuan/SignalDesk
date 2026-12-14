@@ -24,9 +24,9 @@ See [Contributing](../CONTRIBUTING.md) for development checks. Keep keys, privat
 
 ### Short introduction drafts
 
-**English:** SignalDesk is a self-hosted workspace for collecting public sources, researching evidence, and turning a story into editable slides and narration. The main workflow is fixed and its collection and output modules are replaceable. Model-backed production needs a configured provider; script export can be explored offline.
+**Short:** SignalDesk is a self-hosted workspace for collecting public sources, researching evidence, and turning a story into editable slides and narration. The main workflow is fixed and its collection and output modules are replaceable. Model-backed production needs a configured provider; script export can be explored offline.
 
-**中文：** SignalDesk 把公开信源、证据研究与内容制作串成一条清晰的工作流，让团队共同筛选选题，交付可编辑的横竖版 PPT 与口播稿。采集与输出模块可扩展；模型生产按需配置，脚本导出可先离线体验。
+**Team-focused:** SignalDesk links public sources, evidence research, and content production into one clear workflow so a team can choose stories together and deliver editable landscape and portrait slides plus narration scripts. Collection and output modules are extensible; model-backed production is configured as needed, and script export can be tried offline first.
 
 These are drafts for a future maintainer-led release, not a claim that a launch or listing has happened. Disclose your relationship to the project and share a useful example rather than asking for votes.
 

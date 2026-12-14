@@ -1,4 +1,4 @@
-"""仅验证已提供 URL；密钥来自环境或标准输入，日志脱敏。"""
+"""Verify only supplied URLs; read keys from environment or stdin and redact logs."""
 import argparse
 import os
 from pathlib import Path
@@ -12,12 +12,12 @@ except ModuleNotFoundError:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--base-url', required=True, help='已授权 AMI URL')
-    parser.add_argument('--ntfy-url', default=os.environ.get('SIGNALDESK_E2E_NTFY_URL'), help='已授权 ntfy 站点根 URL')
+    parser.add_argument('--base-url', required=True, help='Authorized SignalDesk URL')
+    parser.add_argument('--ntfy-url', default=os.environ.get('SIGNALDESK_E2E_NTFY_URL'), help='Authorized ntfy site root URL')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     if not args.ntfy_url:
-        parser.error('请提供 --ntfy-url 或 SIGNALDESK_E2E_NTFY_URL，避免跳过全部验收')
+        parser.error('Provide --ntfy-url or SIGNALDESK_E2E_NTFY_URL so acceptance is not entirely skipped')
     output = args.output.resolve()
     output.mkdir(mode=0o700)
     key = read_access_key()

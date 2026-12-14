@@ -5,8 +5,8 @@ from backend.research.evidence import grounded_fact
 
 
 def test_confirmed_fact_requires_locatable_quote():
-    source = EvidenceSource(id="s1", url="https://example.com", title="来源", excerpt="原文中的数字是 42")
-    fact = grounded_fact({"id": "f1", "text": "数字是42", "status": "confirmed", "source_ids": ["s1"], "quotes": {"s1": "不存在"}}, [source])
+    source = EvidenceSource(id="s1", url="https://example.com", title="Source", excerpt="The number in the source is 42")
+    fact = grounded_fact({"id": "f1", "text": "The number is 42", "status": "confirmed", "source_ids": ["s1"], "quotes": {"s1": "Absent"}}, [source])
     assert fact is not None
     assert fact.status == "unknown"
 

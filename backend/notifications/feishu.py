@@ -1,4 +1,4 @@
-"""飞书应用机器人：长连接优先，Webhook 使用官方签名与加密协议。"""
+"""Feishu application bot; prefer persistent connections and use official signature and encryption protocols for Webhooks."""
 
 import asyncio
 import base64
@@ -21,7 +21,7 @@ router = APIRouter()
 def signature(value: dict) -> str:
     cfg = get_settings()
     if not cfg.feishu_app_secret:
-        raise NotConfigured("未配置飞书应用密钥")
+        raise NotConfigured("Feishu application credentials are not configured")
     body = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     return hmac.new(cfg.feishu_app_secret.encode(), body, hashlib.sha256).hexdigest()
 
@@ -33,14 +33,14 @@ def action_value(event_id, revision, action):
 
 def validate_action(value):
     if not isinstance(value, dict):
-        raise HTTPException(422, "卡片动作格式错误")
+        raise HTTPException(422, "Invalid card action format")
     clean = {k: value.get(k) for k in ("event_id", "revision", "action", "issued_at")}
     if not isinstance(clean["issued_at"], int) or not 0 <= time.time() - clean["issued_at"] <= 86400:
-        raise HTTPException(403, "卡片操作已过期，请打开工作台处理")
+        raise HTTPException(403, "The card action has expired; open the workspace to continue")
     if not hmac.compare_digest(str(value.get("signature", "")), signature(clean)):
-        raise HTTPException(403, "卡片动作签名错误")
+        raise HTTPException(403, "Invalid card action signature")
     if clean["action"] not in ("claim", "observe", "ignore"):
-        raise HTTPException(422, "未知卡片动作")
+        raise HTTPException(422, "Unknown card action")
     return clean
 
 
@@ -50,7 +50,7 @@ def handle_action(value, open_id, tenant_key):
     data = validate_action(value)
     cfg = get_settings()
     if not cfg.feishu_tenant_key or tenant_key != cfg.feishu_tenant_key:
-        raise HTTPException(403, "该飞书租户未获授权")
+        raise HTTPException(403, "This Feishu tenant is not authorized")
     with db_session() as session:
         session.execute(text("SET LOCAL lock_timeout = '1500ms'"))
         user = session.scalar(
@@ -59,16 +59,16 @@ def handle_action(value, open_id, tenant_key):
             )
         )
         if not user or user.role not in ("admin", "editor"):
-            raise HTTPException(403, "请管理员先绑定该飞书成员的编辑账号")
+            raise HTTPException(403, "Ask an administrator to link this Feishu member to an editor account first")
         event = session.scalar(select(Event).where(Event.id == data["event_id"]).with_for_update())
         if not event:
-            raise HTTPException(404, "事件不存在")
+            raise HTTPException(404, "Event not found")
         if event.revision != data["revision"]:
-            raise HTTPException(409, "该选题已有更新，请在工作台查看最新信息")
+            raise HTTPException(409, "This story has been updated; view the latest information in the workspace")
         if data["action"] == "claim":
             return claim_event(session, event.id, user.id)
         if event.owner_id:
-            raise HTTPException(409, "事件已认领，不允许通过旧卡片归档")
+            raise HTTPException(409, "The event is claimed and cannot be archived through an old card")
         event.status = "observing" if data["action"] == "observe" else "archived"
         return {"status": event.status}
 
@@ -76,13 +76,13 @@ def handle_action(value, open_id, tenant_key):
 async def notify(event_id: str, revision: int) -> dict:
     cfg = get_settings()
     if not all((cfg.feishu_app_id, cfg.feishu_app_secret, cfg.feishu_chat_id)):
-        raise NotConfigured("飞书未配置：需要 App ID、App Secret 和目标群 chat_id")
+        raise NotConfigured("Feishu is not configured; App ID, App Secret, and the target group chat_id are required")
     with db_session() as session:
         event = session.get(Event, event_id)
         if not event:
-            raise ValueError("事件不存在")
+            raise ValueError("Event not found")
         if event.revision != revision:
-            return {"skipped": "已有更新版本，本通知失效"}
+            return {"skipped": "A newer version exists; this notification is obsolete"}
         article = session.scalar(
             select(Article)
             .join(EventArticle, EventArticle.article_id == Article.id)
@@ -90,7 +90,7 @@ async def notify(event_id: str, revision: int) -> dict:
             .order_by(Article.discovered_at)
             .limit(1)
         )
-        score = "数据不足" if event.score is None else f"{event.score:.0f}"
+        score = "Insufficient data" if event.score is None else f"{event.score:.0f}"
         title = event.title[:180]
         summary = event.summary[:800]
         first = event.first_seen_at.isoformat()
@@ -104,22 +104,22 @@ async def notify(event_id: str, revision: int) -> dict:
             "value": action_value(event_id, revision, action),
         }
         for action, label, style in [
-            ("claim", "确认制作", "primary"),
-            ("observe", "持续追踪", "default"),
-            ("ignore", "忽略选题", "default"),
+            ("claim", "Confirm production", "primary"),
+            ("observe", "Keep following", "default"),
+            ("ignore", "Ignore story", "default"),
         ]
     ]
     if url.startswith(("https://", "http://")):
-        buttons.append({"tag": "button", "text": {"tag": "plain_text", "content": "查看原文"}, "url": url})
+        buttons.append({"tag": "button", "text": {"tag": "plain_text", "content": "View original"}, "url": url})
     card = {
         "config": {"wide_screen_mode": True},
-        "header": {"template": "blue", "title": {"tag": "plain_text", "content": "AI 热点雷达 · " + title}},
+        "header": {"template": "blue", "title": {"tag": "plain_text", "content": "AI event radar · " + title}},
         "elements": [
             {
                 "tag": "div",
                 "text": {
                     "tag": "plain_text",
-                    "content": f"评分：{score} / 100 · 数据覆盖：{coverage:.0%}\n首次发现：{first}\n{summary or title}\n国内未采集到报道不代表无人讨论。",
+                    "content": f"Score: {score} / 100 · Data coverage: {coverage:.0%}\nFirst seen: {first}\n{summary or title}\nNo collected domestic coverage does not mean no discussion exists.",
                 },
             },
             {"tag": "action", "actions": buttons},
@@ -133,7 +133,7 @@ async def notify(event_id: str, revision: int) -> dict:
         auth.raise_for_status()
         auth_data = auth.json()
         if auth_data.get("code") != 0:
-            raise RuntimeError(f"飞书鉴权失败，错误码 {auth_data.get('code')}")
+            raise RuntimeError(f"Feishu authentication failed, error code {auth_data.get('code')}")
         result = await client.post(
             "https://open.feishu.cn/open-apis/im/v1/messages",
             params={"receive_id_type": "chat_id"},
@@ -148,7 +148,7 @@ async def notify(event_id: str, revision: int) -> dict:
         result.raise_for_status()
         data = result.json()
         if data.get("code") != 0:
-            raise RuntimeError(f"飞书发送失败，错误码 {data.get('code')}")
+            raise RuntimeError(f"Feishu send failed, error code {data.get('code')}")
         return {"message_id": data.get("data", {}).get("message_id")}
 
 
@@ -157,7 +157,7 @@ def decrypt_payload(raw: bytes):
     data = json.loads(raw)
     if "encrypt" in data:
         if not cfg.feishu_encrypt_key:
-            raise HTTPException(403, "未配置飞书 Encrypt Key")
+            raise HTTPException(403, "Feishu Encrypt Key is not configured")
         from Crypto.Cipher import AES
 
         encrypted = base64.b64decode(data["encrypt"], validate=True)
@@ -165,7 +165,7 @@ def decrypt_payload(raw: bytes):
         decrypted = AES.new(key, AES.MODE_CBC, encrypted[:16]).decrypt(encrypted[16:])
         pad = decrypted[-1]
         if not 1 <= pad <= 16 or decrypted[-pad:] != bytes([pad]) * pad:
-            raise HTTPException(403, "飞书回调解密失败")
+            raise HTTPException(403, "Feishu callback decryption failed")
         data = json.loads(decrypted[:-pad])
     return data
 
@@ -174,29 +174,29 @@ def decrypt_payload(raw: bytes):
 async def webhook(request: Request):
     cfg = get_settings()
     if cfg.feishu_mode != "webhook" or not cfg.feishu_encrypt_key:
-        raise HTTPException(404, "Webhook 模式未启用")
+        raise HTTPException(404, "Webhook mode is not enabled")
     raw = await request.body()
     if len(raw) > 1024 * 1024:
-        raise HTTPException(413, "回调过大")
+        raise HTTPException(413, "Callback exceeds the size limit")
     timestamp = request.headers.get("x-lark-request-timestamp", "")
     nonce = request.headers.get("x-lark-request-nonce", "")
     try:
         if abs(time.time() - int(timestamp)) > 300:
             raise ValueError()
     except ValueError:
-        raise HTTPException(403, "回调时间戳无效")
+        raise HTTPException(403, "Invalid callback timestamp")
     expected = hashlib.sha256((timestamp + nonce + cfg.feishu_encrypt_key).encode() + raw).hexdigest()
     if not hmac.compare_digest(expected, request.headers.get("x-lark-signature", "")):
-        raise HTTPException(403, "飞书来源签名校验失败")
+        raise HTTPException(403, "Feishu source signature verification failed")
     try:
         data = decrypt_payload(raw)
     except (ValueError, KeyError, IndexError):
-        raise HTTPException(403, "回调解密或格式错误")
+        raise HTTPException(403, "Invalid callback encryption or format")
     if data.get("type") == "url_verification":
         if not cfg.feishu_verification_token or not hmac.compare_digest(
             str(data.get("token", "")), cfg.feishu_verification_token
         ):
-            raise HTTPException(403, "飞书 Verification Token 无效")
+            raise HTTPException(403, "Invalid Feishu Verification Token")
         return {"challenge": data.get("challenge")}
     event = data.get("event", {})
     operator = event.get("operator", {})
@@ -207,7 +207,7 @@ async def webhook(request: Request):
             operator.get("open_id"),
             data.get("header", {}).get("tenant_key") or operator.get("tenant_key"),
         )
-        return {"toast": {"type": "success", "content": "操作已记录，生产任务将异步执行"}}
+        return {"toast": {"type": "success", "content": "Action recorded; production tasks will run asynchronously"}}
     except HTTPException as exc:
         return {"toast": {"type": "error", "content": str(exc.detail)}}
 
@@ -215,7 +215,7 @@ async def webhook(request: Request):
 def run_long_connection():
     cfg = get_settings()
     if not cfg.feishu_app_id or not cfg.feishu_app_secret or not cfg.feishu_tenant_key:
-        raise NotConfigured("飞书长连接需要应用凭据与授权租户")
+        raise NotConfigured("Feishu persistent connections require application credentials and an authorized tenant")
     import lark_oapi as lark
     from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTriggerResponse
 
@@ -229,12 +229,12 @@ def run_long_connection():
             operator = event.operator
             tenant = getattr(data.header, "tenant_key", None) or getattr(operator, "tenant_key", None)
             handle_action(event.action.value, operator.open_id, tenant)
-            return P2CardActionTriggerResponse({"toast": {"type": "success", "content": "已记录选题决策"}})
+            return P2CardActionTriggerResponse({"toast": {"type": "success", "content": "Story decision recorded"}})
         except HTTPException as exc:
             return P2CardActionTriggerResponse({"toast": {"type": "error", "content": str(exc.detail)}})
         except Exception:
             return P2CardActionTriggerResponse(
-                {"toast": {"type": "error", "content": "处理失败，请在工作台查看任务"}}
+                {"toast": {"type": "error", "content": "Processing failed; inspect the task in the workspace"}}
             )
 
     handler = lark.EventDispatcherHandler.builder("", "").register_p2_card_action_trigger(callback).build()

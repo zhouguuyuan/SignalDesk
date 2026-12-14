@@ -1,4 +1,4 @@
-"""跨模块数据契约；外部文本始终作为数据处理。"""
+"""Cross-module data contracts; external text is always treated as data."""
 
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -70,27 +70,27 @@ class ResearchReport(BaseModel):
     def references(self):
         ids = {s.id for s in self.sources}
         if len(ids) != len(self.sources):
-            raise ValueError("来源 ID 不得重复")
+            raise ValueError("Source IDs must be unique")
         facts = [*self.confirmed_facts, *self.unconfirmed_claims]
         if len({fact.id for fact in facts}) != len(facts):
-            raise ValueError('事实 ID 不得重复或在确认/未确认列表中冲突')
+            raise ValueError('Fact IDs must be unique and must not overlap between confirmed and unconfirmed lists')
         for fact in self.confirmed_facts:
             if fact.status != "confirmed" or not fact.source_ids or not set(fact.source_ids) <= ids:
-                raise ValueError("已确认事实必须引用存在的来源")
+                raise ValueError("Confirmed facts must cite existing sources")
             for sid in fact.source_ids:
                 quote = fact.quotes.get(sid, "")
                 excerpt = next(s.excerpt for s in self.sources if s.id == sid)
                 if not quote or quote not in excerpt:
-                    raise ValueError("已确认事实必须有可定位的原文引用")
+                    raise ValueError("Confirmed facts require a traceable quotation from the source text")
         for b in self.benchmark_comparisons:
             if b.source_id not in ids:
-                raise ValueError("测评数据来源缺失")
+                raise ValueError("Evaluation data is missing a source")
         return self
 
 
 class VisualSpec(TypedDict, total=False):
-    """visual.type 不是分镜 layout；没有外部素材时使用 text 或 none。"""
-    # 与渲染器兼容的字典；只约束类型，不丢弃版式需要的其他数据。
+    """visual.type is not a scene layout; use text or none when no external assets exist."""
+    # Renderer-compatible dictionary; constrain the type without dropping other data needed by the layout.
     __pydantic_config__ = ConfigDict(extra="allow")
     type: Literal["none", "text", "chart", "benchmark", "official_screenshot", "asset", None]
 
@@ -125,9 +125,9 @@ class ContentVariant(BaseModel):
     @model_validator(mode="after")
     def durations(self):
         if not self.scenes or abs(sum(s.duration_seconds for s in self.scenes) - self.duration_seconds) > 1:
-            raise ValueError("分镜时长之和必须等于目标时长")
+            raise ValueError("Scene durations must sum to the target duration")
         if len({s.id for s in self.scenes}) != len(self.scenes):
-            raise ValueError("分镜 ID 必须唯一")
+            raise ValueError("Scene IDs must be unique")
         return self
 
 
@@ -142,10 +142,10 @@ class ContentPlan(BaseModel):
     @model_validator(mode="after")
     def variants_present(self):
         if set(self.variants) != {"60s", "90s", "5min"}:
-            raise ValueError("必须包含 60s、90s、5min 三个变体")
+            raise ValueError("All three variants are required: 60s, 90s, and 5min")
         for key, secs in [("60s", 60), ("90s", 90), ("5min", 300)]:
             if self.variants[key].duration_seconds != secs:
-                raise ValueError("变体时长不符")
+                raise ValueError("Variant duration does not match")
         return self
 
 

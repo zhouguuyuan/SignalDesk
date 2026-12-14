@@ -6,7 +6,7 @@ from backend.content.video import compose_video
 
 
 def test_video_rejects_mismatched_frames(tmp_path):
-    with pytest.raises(ValueError, match="数量匹配"):
+    with pytest.raises(ValueError, match="matching number"):
         compose_video([tmp_path / "frame.png"], [], tmp_path / "audio.wav", tmp_path / "video.mp4")
 
 
@@ -17,7 +17,7 @@ def test_video_rejects_symlink_frame_before_resolve(tmp_path):
     link.symlink_to(frame)
     audio = tmp_path / "audio.wav"
     audio.write_bytes(b"audio")
-    with pytest.raises(ValueError, match="符号链接"):
+    with pytest.raises(ValueError, match="symlink"):
         compose_video([link], [1], audio, tmp_path / "video.mp4")
 
 

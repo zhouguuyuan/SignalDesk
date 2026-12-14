@@ -1,4 +1,4 @@
-"""配置只在实例目录落盘，路由覆盖与秘密遮蔽不依赖外部服务。"""
+"""Configuration stays in the instance directory; routing and secret masking need no external services."""
 import json
 
 import pytest
@@ -63,7 +63,7 @@ def test_unknown_custom_price_is_not_inherited_and_billing_consent_is_required(i
     runtime.initialize_instance_config()
     cfg = runtime.get_pipeline_config()
     runtime.save_pipeline_config(cfg, {"default": "fixture-key"}, cfg.revision)
-    with pytest.raises(NotConfigured, match="预算"):
+    with pytest.raises(NotConfigured, match="daily API budget"):
         runtime.resolve_route("research")
     cfg = runtime.get_pipeline_config()
     cfg.billing_consent = True
@@ -71,7 +71,7 @@ def test_unknown_custom_price_is_not_inherited_and_billing_consent_is_required(i
     runtime.save_pipeline_config(cfg, {}, cfg.revision)
     resolved, _ = runtime.resolve_route("content_plan")
     from backend.llm.client import _require_billing
-    with pytest.raises(NotConfigured, match="价格"):
+    with pytest.raises(NotConfigured, match="prices"):
         _require_billing(resolved)
     with pytest.raises(NotConfigured, match="Embedding"):
         runtime.resolve_route("embedding")
@@ -84,7 +84,7 @@ def test_legacy_mapping_is_non_mutating_and_invalid_dependencies_are_rejected(in
     settings, route = runtime.resolve_route("research")
     assert settings.llm_api_key == "legacy-fixture-secret" and route["route_profile"] == "legacy"
     assert not runtime.instance_path().exists()
-    with pytest.raises(ValidationError, match="安装"):
+    with pytest.raises(ValidationError, match="Install the video composition plugin first"):
         runtime.PipelineConfig(stages=runtime.StageOptions(video=True))
-    with pytest.raises(ValidationError, match="地址"):
+    with pytest.raises(ValidationError, match="HTTP\\(S\\) URLs"):
         runtime.ModelRoute(base_url="https://user:secret@example.test/v1")

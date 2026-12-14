@@ -1,4 +1,4 @@
-"""采集结果入库、事件修订和通知任务编排。"""
+"""Persist collection results, revise events, and coordinate notification tasks."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _hash_content(article: ArticleInput) -> str:
 
 
 def _material_content_change(old_title: str, old_content: str, new_title: str, new_content: str) -> bool:
-    """判定事件修订时，忽略计数器等轻微正文变动。"""
+    """Ignore minor text changes such as counters when determining event revisions."""
 
     def stable_text(value: str) -> str:
         value = re.sub(
@@ -118,7 +118,7 @@ def _load_source_config() -> list[dict[str, Any]]:
 
 
 def seed_sources() -> None:
-    """仅从仓库白名单初始化来源，不接受前端传入的任意抓取地址。"""
+    """Initialize sources only from the repository allowlist, never arbitrary collection URLs supplied by the browser."""
     with db_session() as session:
         for item in _load_source_config():
             if not isinstance(item, dict) or not item.get("id") or not item.get("url"):
@@ -137,7 +137,7 @@ def seed_sources() -> None:
             if source is None:
                 session.add(Source(id=str(item["id"]), **values))
             else:
-                # enabled/interval_seconds 是前端可管理状态，seed 不能覆盖用户设置。
+                # enabled/interval_seconds are browser-managed state; seeding must not overwrite user settings.
                 for key, value in values.items():
                     if key in {"enabled", "interval_seconds"}:
                         continue
@@ -145,7 +145,7 @@ def seed_sources() -> None:
 
 
 async def _candidate_events() -> list[dict[str, Any]]:
-    """先限制事件数再取代表文章，避免一个事件的多篇报道耗尽 400 条范围。"""
+    """Limit events before choosing representative articles so multiple reports of one event do not exhaust the 400-item window."""
     with db_session() as session:
         events = session.scalars(select(Event).order_by(Event.updated_at.desc()).limit(400)).all()
         candidates = []
@@ -170,7 +170,7 @@ async def _candidate_events() -> list[dict[str, Any]]:
 
 
 def _existing_articles(source_id: str, inputs: list[ArticleInput]) -> dict[str, tuple[str, str | None]]:
-    """返回 URL/hash 的已有文章及其事件，供精确去重优先于任何模型调用。"""
+    """Return existing articles and events by URL/hash so exact deduplication precedes any model call."""
     if not inputs:
         return {}
     urls = [item.url for item in inputs]
@@ -209,7 +209,7 @@ _INTERACTION_KEYS = (
 
 
 def _interaction_count(metrics: Any) -> float | None:
-    """从来源指标提取当前真实互动观测；不把播放量当互动数。"""
+    """Extract actual current engagement observations from source metrics; views are not engagement counts."""
     if not isinstance(metrics, dict):
         return None
     for key in _INTERACTION_KEYS[:4]:
@@ -226,7 +226,7 @@ def _interaction_count(metrics: Any) -> float | None:
 
 
 def _metric_samples(metrics: Any) -> list[dict[str, Any]]:
-    """只读取 Article.metrics 中带时间戳的已保存观测。"""
+    """Read only saved, timestamped observations from Article.metrics."""
     if not isinstance(metrics, dict):
         return []
     raw = metrics.get("_interaction_samples", metrics.get("interaction_samples", metrics.get("history", [])))
@@ -251,7 +251,7 @@ def _metric_samples(metrics: Any) -> list[dict[str, Any]]:
 def _record_metric_observation(
     existing: Any, incoming: Any, observed_at
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """合并来源指标；仅在当前确有互动数时追加真实时间样本。"""
+    """Merge source metrics and append a timestamped sample only when actual engagement counts exist."""
     merged = dict(existing) if isinstance(existing, dict) else {}
     if isinstance(incoming, dict):
         merged.update(incoming)
@@ -266,7 +266,7 @@ def _record_metric_observation(
 
 
 def _sample_heat(counts: dict[str, int], event_id: str, *, fresh_sources: int, coverage: float) -> float | None:
-    # 这是已监控语料中的报道数量分位数，不代表全网真实热度。
+    # This is a report-count percentile in monitored material, not measured popularity across the web.
     if fresh_sources < 2 or coverage < 0.7 or len(counts) < 20:
         return None
     observed = counts.get(event_id, 0)
@@ -295,14 +295,14 @@ def _regional_observations(session, event_id: str, current_source_id: str) -> tu
         coverage[region] = {"healthy_sources": len(fresh), "monitored_sources": len(monitored),
             "coverage": fraction, "event_mentions": counts.get(event_id) if fresh else None,
             "calibration_events": len(counts), "window_hours": 6,
-            "method": "monitored_article_count_percentile", "scope": "仅已配置且健康的来源；不是全网热度"}
+            "method": "monitored_article_count_percentile", "scope": "Configured, healthy sources only; not web-wide popularity"}
     return heat, coverage
 
 
 async def _semantic_score_status(
     article: ArticleInput, options: dict[str, Any]
 ) -> tuple[dict[str, float], str | None]:
-    """可选模型只评估三项编辑判断，不补造传播数据。"""
+    """The optional model assesses only three editorial judgments without fabricating distribution data."""
     if options.get("semantic_scoring") is not True:
         return {}, None
     explicit = options.get("factors") if isinstance(options.get("factors"), dict) else {}
@@ -314,7 +314,7 @@ async def _semantic_score_status(
 
         result = await complete_json(
             "scoring",
-            "只评估 relevance、importance、producibility 三项编辑判断，数值为 0 到 100。不得返回或推断 momentum、information_gap、virality。",
+            "Assess only relevance, importance, and producibility as editorial judgments from 0 to 100. Never return or infer momentum, information_gap, or virality.",
             {"article": article.model_dump(mode="json"), "missing": missing},
             {
                 "type": "object",
@@ -342,11 +342,11 @@ async def _semantic_score_status(
 
 
 async def _embedding_for_status(article: ArticleInput) -> tuple[list[float] | None, str | None, str | None]:
-    """尝试语义匹配；未配置或预算不足只标记未知，不阻断采集。"""
+    """Attempt semantic matching; missing configuration or budget remains unknown without blocking collection."""
     try:
-        # 新实例默认只配置文本聊天路由；只有显式 embedding 路由才允许
-        # 进入 embed_text，避免误用聊天模型生成向量。旧部署继续沿用
-        # settings/config/models.yaml 的兼容路径。
+        # New instances configure only a text-chat route by default; only an explicit embedding route may
+        # call embed_text, preventing misuse of a chat model for vectors. Legacy deployments retain
+        # the settings/config/models.yaml compatibility path.
         from backend.pipeline.config import instance_path, resolve_route
         if instance_path().exists():
             resolve_route("embedding", enforce_billing=False)
@@ -359,13 +359,13 @@ async def _embedding_for_status(article: ArticleInput) -> tuple[list[float] | No
     except BudgetExceeded:
         return None, None, "embedding_budget_exceeded"
     except Exception as exc:
-        # 网络/响应失败不阻断免费入库；保留可操作的真实失败原因。
+        # Network or response failures do not block free ingestion; retain the actual, actionable error.
         detail = f"{type(exc).__name__}:{str(exc)[:120]}"
         return None, None, f"embedding_failed:{detail}"
 
 
 async def _embedding_for(article: ArticleInput) -> tuple[list[float] | None, str | None]:
-    """兼容调用方的 embedding 封装；未执行时诚实返回 null。"""
+    """Compatibility embedding wrapper; return null when no call was made."""
     vector, model, _ = await _embedding_for_status(article)
     return vector, model
 
@@ -379,11 +379,11 @@ async def _mark_source_error(source_id: str, error: str) -> None:
 
 
 async def collect_and_ingest(source_id: str) -> dict:
-    """网络采集和数据库写入分离，成功游标只在完整事务提交后更新。"""
+    """Separate network collection from database writes; advance successful cursors only after the complete transaction commits."""
     with db_session() as session:
         source = session.get(Source, source_id)
         if source is None:
-            raise ValueError(f"来源不存在: {source_id}")
+            raise ValueError(f"Source not found: {source_id}")
         if not source.enabled:
             return {"source_id": source_id, "status": "disabled", "articles": 0}
         kind, url, options, cursor, official = (
@@ -415,21 +415,21 @@ async def collect_and_ingest(source_id: str) -> dict:
     adapter = get_adapter(kind)
     configured_query = source_query(profile)
     if configured_query and adapter.supports_query:
-        # 活动查询只注入明确声明支持它的 adapter；其他 adapter 先正常采集，
-        # 再由逐文章的主题准入规则筛选，避免整批混合来源被拒绝。
+        # Inject the active query only into adapters declaring query support; other adapters collect normally,
+        # then filter each article by topic eligibility rather than reject an entire mixed-source batch.
         options["query"] = configured_query
     if adapter.kind == "x":
-        raise NotConfigured("收费 X API 未授权；本系统当前仅使用免费公开来源")
+        raise NotConfigured("Paid X API access is not authorized; this system currently uses only free public sources")
     try:
         result = await collect_source(adapter.kind, url, options, cursor)
     except Exception as exc:
         await _mark_source_error(source_id, str(exc))
         raise
 
-    # 精确 URL/hash 去重必须先于 embedding/LLM；这也保留重复文章的观测更新路径。
+    # Exact URL/hash deduplication must precede embedding/LLM calls, preserving observation updates for duplicate articles.
     known = _existing_articles(source_id, result.articles)
     candidates = await _candidate_events()
-    # 事件判别和模型调用在事务外完成。预分配新事件 ID，使同一批次可以归并。
+    # Perform event matching and model calls outside the transaction. Preallocate new event IDs to allow within-batch grouping.
     prepared: list[tuple[ArticleInput, str, list[str], str | None, list[float] | None, str | None]] = []
     semantic_warnings: set[str] = set()
     semantic_scores: dict[str, dict[str, float]] = {}
@@ -445,22 +445,22 @@ async def collect_and_ingest(source_id: str) -> dict:
         known_url = known.get(f"url:{input_article.url}")
         known_hash = known.get(f"hash:{content_hash}")
         admission = assess_selection(input_article.title, input_article.content, config=selection_config)
-        # 历史文章即使不再属于活动 profile，也必须保留新的观测与去重链路；
-        # 只有没有任何已有证据的新候选才在模型前被主题规则过滤。
+        # Historical articles retain new observations and deduplication even when outside the active profile;
+        # only new candidates with no existing evidence are filtered by topic rules before model calls.
         if not admission["topic_admitted"] and not (known_url or known_hash):
             reason = admission["reason"]
             filtered_reasons[reason] = filtered_reasons.get(reason, 0) + 1
             continue
         tag_ids = classify(input_article.title, input_article.content, tags)
         interest = evaluate_interest(tag_ids, tags, input_article.url, selection_config["preferences"])
-        # 已保存的证据仍更新观测，不因兴趣变化删掉历史；新候选在推理前过滤。
+        # Saved evidence still receives observation updates; interest changes never delete history. Filter new candidates before inference.
         if not interest["interest_allowed"] and not (known_url or known_hash):
             reason = interest["interest_reason"]
             filtered_reasons[reason] = filtered_reasons.get(reason, 0) + 1
             continue
         article_entities = _entities(input_article, {"entities": options.get("entities", [])})
         article_input = input_article.model_copy(update={"entities": article_entities})
-        # URL 和正文精确去重必须先于任何收费模型调用。
+        # Exact URL and content deduplication must precede any billable model call.
         skip_model = (known_url and known_url[0] == content_hash) or known_hash is not None or not interest["interest_allowed"]
         if not skip_model and admission["eligible"]:
             editorial_scores, editorial_warning = await _semantic_score_status(article_input, options)
@@ -468,7 +468,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 semantic_scores[input_article.url] = editorial_scores
             if editorial_warning:
                 semantic_warnings.add(editorial_warning)
-        # 完全重复项不付 embedding 费用；首条新文章即使候选为空也生成向量。
+        # Exact duplicates incur no embedding cost; the first new article still receives a vector when there are no candidates.
         semantic_warning = None
         if skip_model or not admission["eligible"]:
             embedding, embedding_model = None, None
@@ -482,7 +482,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 candidates,
                 embedding=embedding,
                 embedding_model=embedding_model,
-                # 缺少 Embedding 不等于缺少聊天模型；网关仍可复核实体候选。
+                # Missing embeddings do not imply a missing chat model; the gateway may still review entity candidates.
                 allow_semantic=options.get("semantic_clustering", True) is True,
             )
         if event_id is None:
@@ -498,7 +498,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 }
             )
         prepared.append((article_input, content_hash, article_entities, event_id, embedding, embedding_model))
-        # 同一采集批次内重复 URL/hash 也复用判定结果，避免重复 embedding/LLM。
+        # Reuse judgments for duplicate URL/hash entries within a collection batch to avoid repeated embedding/LLM calls.
         known.setdefault(f"url:{input_article.url}", (content_hash, event_id))
         known.setdefault(f"hash:{content_hash}", (content_hash, event_id))
 
@@ -507,16 +507,16 @@ async def collect_and_ingest(source_id: str) -> dict:
     with db_session() as session:
         source = session.scalar(select(Source).where(Source.id == source_id).with_for_update())
         if source is None:
-            raise ValueError(f"来源在采集期间被删除: {source_id}")
+            raise ValueError(f"Source removed during collection: {source_id}")
         collected_cursor = dict(source.cursor or {})
         latest_policy = load_scoring_config()["preferences"]
         latest_tags = load_tags(session)
         for input_article, content_hash, article_entities, event_id, embedding, embedding_model in prepared:
-            # 网络/模型阶段收到的反馈也要生效；已知文章仍保留原始观测。
+            # Honor feedback received during network/model work; known articles retain original observations.
             tag_ids = classify(input_article.title, input_article.content, latest_tags)
             current_interest = evaluate_interest(tag_ids, latest_tags, input_article.url, latest_policy)
             if not current_interest["interest_allowed"]:
-                # prepared 阶段把新项也加入 known，故用数据库判断是否真是既有证据。
+                # The prepared phase adds new entries to known too; use the database to determine whether evidence already exists.
                 stored = session.scalar(select(Article.id).where(
                     ((Article.source_id == source_id) & (Article.url == input_article.url)) |
                     (Article.content_hash == content_hash)))
@@ -575,7 +575,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 created += 1
                 previous_event_link = None
 
-            # URL/hash 相同或跨来源 hash 相同，都沿既有事件保留来源证据。
+            # Retain source evidence on the existing event for matching URL/hash or cross-source hashes.
             linked_event_id = previous_event_link.event_id if previous_event_link else None
             if linked_event_id is None and existing_hash is not None:
                 linked_event_id = session.scalar(
@@ -597,7 +597,7 @@ async def collect_and_ingest(source_id: str) -> dict:
             official_confirmation = bool(official and event.credibility != "official")
             if official_confirmation:
                 event.credibility = "official"
-            # 普通跨来源报道不构成 revision；原 URL 内容变化或官方确认才构成 revision。
+            # Ordinary cross-source coverage is not a revision; original-URL content changes or official confirmation are.
             revision_changed = bool(material_change or official_confirmation) and not is_new_event
             if revision_changed:
                 event.summary = input_article.content[:2000] or event.summary
@@ -612,7 +612,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 )
 
             saved_tag_ids = list(session.scalars(select(EventTag.tag_id).where(EventTag.event_id == event.id)))
-            # 完全重复观测不覆盖成员手工归类；新证据才扩充事件标签。
+            # Exact duplicate observations do not overwrite manual classification; only new evidence expands event tags.
             if not saved_tag_ids or not exact_duplicate:
                 set_event_tags(session, event.id, tag_ids, merge=not is_new_event)
                 saved_tag_ids = list(session.scalars(select(EventTag.tag_id).where(EventTag.event_id == event.id)))
@@ -628,17 +628,17 @@ async def collect_and_ingest(source_id: str) -> dict:
             selection = assess_selection(event.title, event.summary, config=selection_config)
             selection["scored_version"] = selection["version"]
             event.selection = selection
-            # 规则评分是可解释的编辑判断，不是互动量或热度；配置/语义分不得绕过主题。
+            # Rule scores are explainable editorial judgments, not engagement or popularity; configuration and semantic scores cannot bypass topic eligibility.
             factors["relevance"] = 100.0 if selection["topic_admitted"] else None
             factors["importance"] = selection["importance"]
             factors.setdefault("timeliness", timeliness(event.first_seen_at))
-            # 仅使用同一来源文章的真实样本；不能混入其他平台的互动量，
-            # 也不能把同次观测的事件快照当作第二次采样。
+            # Use actual samples from the same source article, never engagement from other platforms,
+            # and never count an event snapshot from the same observation as a second sample.
             momentum_value, sample_count = momentum(article_samples)
             factors.setdefault("momentum", momentum_value)
             factors.setdefault("momentum_samples", sample_count)
             observed_heat, source_coverage = _regional_observations(session, event.id, source_id)
-            # 不接受配置中手写的热度常量；由健康来源的真实语料与校准样本生产。
+            # Reject manually configured popularity constants; derive signals from actual healthy-source material and calibration samples.
             overseas_heat = observed_heat["overseas"]
             domestic_heat = observed_heat["domestic"]
             if overseas_heat is not None and domestic_heat is not None:
@@ -658,10 +658,10 @@ async def collect_and_ingest(source_id: str) -> dict:
             event.score = scored["score"]
             event.score_coverage = scored["coverage"]
             event.factors = scored["factors"]
-            # 评分等级不覆盖 observing/claimed/producing/ready/published 等业务生命周期。
+            # Scoring tiers do not overwrite lifecycle states such as observing/claimed/producing/ready/published.
             if event.status in {"observing", "candidate"} and not scored["notify"]:
                 event.status = scored.get("status", "candidate")
-            # notified 仅由通知 worker 成功后推进；已有 notified 不因低分回退。
+            # Only successful notification workers advance notified; an existing notified state is not reversed by a lower score.
             snapshot_factors = dict(scored["factors"])
             snapshot_factors["collection_coverage"] = source_coverage
             current_interactions = _interaction_count(input_article.metrics)
@@ -679,7 +679,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 )
             )
             high_threshold = float(scored.get("high_threshold", 85))
-            # 更换编辑规则本身不算新闻进展，不为未改变的历史内容补通知。
+            # Changing editorial rules is not a news development; do not issue new notifications for unchanged historical content.
             crossed_threshold = previous_scored_version == selection["version"] and ((
                 previous_score is None and scored["score"] is not None and scored["score"] >= high_threshold
             ) or (previous_score is not None and previous_score < high_threshold <= (scored["score"] or 0)))
@@ -689,7 +689,7 @@ async def collect_and_ingest(source_id: str) -> dict:
                 job_id = _queue_notify(session, event.id, event.revision)
                 if job_id:
                     notifications.append(job_id)
-        # 若网络请求期间已有并发采集提交游标，本次结果不能覆盖更新的游标。
+        # Do not overwrite a newer cursor committed by concurrent collection during this network request.
         if collected_cursor == cursor:
             source.cursor = result.cursor
         source.last_collected_at = now()

@@ -1,4 +1,4 @@
-"""跨来源事件归并；没有模型配置时不会宣称完成语义聚合。"""
+"""Cross-source event grouping; without model configuration, semantic grouping is not claimed."""
 from __future__ import annotations
 
 import re
@@ -55,7 +55,7 @@ async def choose_event(
     embedding_model: str | None = None,
     allow_semantic: bool = True,
 ) -> str | None:
-    """返回已有事件 ID 或 None；候选由调用方在无锁查询得到。"""
+    """Return an existing event ID or None; the caller supplies candidates from an unlocked query."""
     article_versions = _versions(article.title + " " + article.content[:1000])
     article_time = article.published_at
     ranked: list[tuple[float, dict[str, Any]]] = []
@@ -68,13 +68,13 @@ async def choose_event(
             continue
         score = _candidate_score(article, candidate)
         if score >= 0.35:
-            # 跨语种标题可能只有实体相同；它只够进入复核，绝不能直接判同事件。
+            # Cross-language headlines may share only an entity; this permits review, never an automatic same-event verdict.
             ranked.append((score, candidate))
     ranked.sort(key=lambda item: item[0], reverse=True)
     if ranked and ranked[0][0] >= 0.62:
         return str(ranked[0][1]["id"])
 
-    # 只有候选带有同一模型向量时才比较向量，避免跨模型空间误判。
+    # Compare vectors only when candidates use the same embedding model to avoid cross-space errors.
     try:
         from backend.llm.client import embed_text
     except (ImportError, ModuleNotFoundError):
@@ -86,11 +86,11 @@ async def choose_event(
             try:
                 vector, model = await embed_text(article.title + "\n" + article.content[:4000])
             except (NotConfigured, BudgetExceeded):
-                # 语义匹配未知不应阻断免费采集；调用方保留未归并状态。
+                # Unknown semantic matching must not block free collection; the caller retains the ungrouped state.
                 vector = []
                 model = ""
             except Exception:
-                # 真实 API/响应失败不触发付费 fallback，也不阻断采集。
+                # Actual API or response failures do not trigger paid fallback or block collection.
                 vector = []
                 model = ""
         if vector:
@@ -99,7 +99,7 @@ async def choose_event(
                 if candidate_vector and candidate.get("model") == model and _cosine(vector, candidate_vector) >= 0.86:
                     return str(candidate["id"])
 
-    # 对边界案例允许已配置的 LLM 判别；未配置时保持未归并，不制造确定性。
+    # Allow the configured LLM to review borderline cases; without configuration, leave them ungrouped rather than fabricate certainty.
     try:
         from backend.llm.client import complete_json
     except (ImportError, ModuleNotFoundError):
@@ -108,7 +108,7 @@ async def choose_event(
         try:
             decision = await complete_json(
                 "event_clustering",
-                "仅根据给定材料判断是否是同一事件；不得因主题相似而合并不同版本。返回 {same_event:boolean,event_id:string|null}。",
+                "Determine whether these are the same event using only the supplied material. Do not merge different versions merely because their topics are similar. Return {same_event:boolean,event_id:string|null}.",
                 {"article": article.model_dump(mode="json"), "candidates": [item[1] for item in ranked[:5]]},
                 {"type": "object", "properties": {"same_event": {"type": "boolean"}, "event_id": {"type": ["string", "null"]}}, "required": ["same_event", "event_id"]},
             )
@@ -116,9 +116,9 @@ async def choose_event(
             if event_id and any(str(item[1].get("id")) == str(event_id) for item in ranked):
                 return str(event_id)
         except (NotConfigured, BudgetExceeded):
-            # 可选 LLM 未配置/预算耗尽时保持未归并，不能假装语义判断完成。
+            # When the optional LLM is unconfigured or over budget, retain the ungrouped state rather than claim a completed semantic judgment.
             pass
         except Exception:
-            # 真实 API 失败同样保持未知，不使用未授权的付费 fallback。
+            # Actual API failures also remain unknown, without unauthorized paid fallback.
             pass
     return None

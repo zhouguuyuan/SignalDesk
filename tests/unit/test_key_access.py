@@ -1,4 +1,4 @@
-"""仅密钥入口：固定测试值，无生产秘密或生产数据库。"""
+"""Key-only entry: deterministic test values, no production secrets or databases."""
 from contextlib import contextmanager
 from types import SimpleNamespace
 

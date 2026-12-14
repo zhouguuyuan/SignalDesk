@@ -1,4 +1,4 @@
-"""录制后字幕任务的集成入口；原始录制保留不覆盖。"""
+"""Integration entry point for post-recording subtitle tasks; preserve original recordings without overwriting them."""
 import asyncio
 from pathlib import Path
 from uuid import uuid4

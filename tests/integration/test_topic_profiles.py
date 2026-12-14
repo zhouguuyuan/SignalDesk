@@ -1,4 +1,4 @@
-"""自定义主题的真实入库路径；网络、模型和通知均为本地替身。"""
+"""Real ingestion for a custom topic; network, models, and notifications use local test doubles."""
 import asyncio
 from types import SimpleNamespace
 
@@ -112,7 +112,7 @@ def test_seed_sources_preserves_existing_enabled_and_interval(postgres, monkeypa
         "id": "seed-preserve", "name": "updated", "kind": "rss",
         "url": "https://example.test/new", "enabled": True, "interval_seconds": 9000,
     }, {
-        "id": "team-feed", "name": "团队订阅", "kind": "rss",
+        "id": "team-feed", "name": "Team feed", "kind": "rss",
         "url": "https://example.org/feed.xml", "region": "overseas", "official": False,
         "enabled": False, "interval_seconds": 900, "options": {"limit": 20},
     }]}
@@ -129,7 +129,7 @@ def test_seed_sources_preserves_existing_enabled_and_interval(postgres, monkeypa
         assert source.enabled is False
         assert source.interval_seconds == 123
         added = session.get(Source, "team-feed")
-        assert added.name == "团队订阅" and added.kind == "rss"
+        assert added.name == "Team feed" and added.kind == "rss"
         assert added.url == "https://example.org/feed.xml"
         assert added.enabled is False and added.interval_seconds == 900
         assert added.options == {"limit": 20}

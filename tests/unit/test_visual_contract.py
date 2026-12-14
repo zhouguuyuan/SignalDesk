@@ -14,11 +14,11 @@ def test_model_schema_describes_real_visual_types():
 
 def test_visual_schema_rejects_layout_as_asset_type():
     with pytest.raises(ValidationError):
-        Scene(id='fixture', duration_seconds=60, layout='timeline', headline='测试', narration='测试', visual={'type':'timeline'})
+        Scene(id='fixture', duration_seconds=60, layout='timeline', headline='Test', narration='Test', visual={'type':'timeline'})
 
 
 def test_visual_schema_preserves_existing_layout_payload():
-    visual = {'type':'text','custom':{'labels':['测试']},'note':'固定夹具'}
-    scene = Scene(id='fixture',duration_seconds=60,layout='overview',headline='测试',narration='测试',visual=visual)
+    visual = {'type':'text','custom':{'labels':['Test']},'note':'Fixture'}
+    scene = Scene(id='fixture',duration_seconds=60,layout='overview',headline='Test',narration='Test',visual=visual)
     assert scene.visual == visual
     assert scene.model_dump()['visual'] == visual

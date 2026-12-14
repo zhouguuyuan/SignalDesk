@@ -1,4 +1,4 @@
-"""可选音频输出；未配置 TTS 时明确返回 NotConfigured。"""
+"""Optional audio output; missing TTS configuration explicitly returns NotConfigured."""
 from __future__ import annotations
 
 import json
@@ -13,16 +13,16 @@ from backend.plugins.registry import synthesize_audio
 
 
 def _probe_audio(path: Path) -> dict[str, Any]:
-    """用 ffprobe 验证 TTS 产物确实包含音轨和正时长。"""
+    """Use ffprobe to verify an actual audio track and positive duration in TTS output."""
     raw_path = Path(path).expanduser()
     if raw_path.is_symlink():
-        raise ValueError("音频文件不得是符号链接")
+        raise ValueError("Audio files must not be symlinks")
     path = raw_path.resolve()
     if not path.is_file():
-        raise ValueError("TTS 未生成音频文件")
+        raise ValueError("TTS did not produce an audio file")
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
-        raise NotConfigured("未配置 ffprobe，无法验证音频输出")
+        raise NotConfigured("ffprobe is not configured; cannot verify audio output")
     try:
         result = subprocess.run(
             [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
@@ -30,27 +30,27 @@ def _probe_audio(path: Path) -> dict[str, Any]:
             check=False, capture_output=True, text=True, timeout=30, start_new_session=True,
         )
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("ffprobe 音频验证超时") from exc
+        raise RuntimeError("ffprobe audio verification timed out") from exc
     if result.returncode:
-        raise RuntimeError(f"ffprobe 音频验证失败: {(result.stderr or '')[-500:]}")
+        raise RuntimeError(f"ffprobe audio verification failed: {(result.stderr or '')[-500:]}")
     try:
         payload = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
-        raise ValueError("TTS 输出不是可解析的音频媒体") from exc
+        raise ValueError("TTS output is not parseable audio media") from exc
     streams = payload.get("streams") if isinstance(payload, dict) else None
     fmt = payload.get("format") if isinstance(payload, dict) else None
     stream = streams[0] if isinstance(streams, list) and streams and isinstance(streams[0], dict) else None
     if not stream or not stream.get("codec_name"):
-        raise ValueError("TTS 输出缺少实际音轨")
+        raise ValueError("TTS output has no actual audio track")
     raw_duration = stream.get("duration")
     if raw_duration in (None, "N/A") and isinstance(fmt, dict):
         raw_duration = fmt.get("duration")
     try:
         duration = float(raw_duration)
     except (TypeError, ValueError) as exc:
-        raise ValueError("TTS 输出缺少有效时长") from exc
+        raise ValueError("TTS output has no valid duration") from exc
     if not math.isfinite(duration) or duration <= 0:
-        raise ValueError("TTS 音频时长必须为正")
+        raise ValueError("TTS audio duration must be positive")
     return {"audio_codec": str(stream["codec_name"]), "duration_seconds": duration}
 
 

@@ -11,27 +11,27 @@ test.use({
   ...(proxy ? { proxy: { server: proxy } } : {}),
 });
 
-test('仅密钥 Web Push 原生请求兼容、跨站拒绝与设备能力', async ({ page, request, context }) => {
+test('Key-only Web Push: native request compatibility, cross-site rejection, and device capability', async ({ page, request, context }) => {
   test.skip(!process.env.SIGNALDESK_E2E_BASE_URL || !ntfyUrl || !accessKey,
-    '需显式设置 SIGNALDESK_E2E_BASE_URL、SIGNALDESK_E2E_NTFY_URL 和 SIGNALDESK_ACCESS_KEY');
+    'Set SIGNALDESK_E2E_BASE_URL, SIGNALDESK_E2E_NTFY_URL, and SIGNALDESK_ACCESS_KEY explicitly');
   const output = process.env.AMI_KEY_EVIDENCE;
-  test.skip(!output, '需显式设置证据目录');
+  test.skip(!output, 'Set an evidence directory explicitly');
   test.setTimeout(100_000);
   fs.mkdirSync(output!, { recursive: true });
   const origin = ntfyUrl;
   const url = origin + '/v1/webpush';
   expect((await request.post(url, { data: {}, maxRedirects: 0 })).status()).toBe(302);
   await page.goto(origin + '/_key');
-  await page.getByLabel('访问密钥').fill(accessKey!);
-  await page.getByRole('button', { name: '进入通知中心' }).click();
+  await page.getByLabel('Access key').fill(accessKey!);
+  await page.getByRole('button', { name: 'Open notification center' }).click();
   await page.waitForURL('**/signaldesk');
 
-  // 让浏览器自然生成 Origin / Sec-Fetch-Site，保留 ntfy 原生 text/plain 请求行为。
+  // Let the browser produce Origin / Sec-Fetch-Site naturally and keep ntfy's native text/plain request behavior.
   const native = await page.evaluate(async () => {
     const response = await fetch('/v1/webpush', { method: 'POST', body: JSON.stringify({}) });
     return response.status;
   });
-  expect(native).toBe(400); // 已通过代理，被 ntfy 的真实 JSON 字段校验拒绝；没有创建订阅。
+  expect(native).toBe(400); // Passed the proxy and was rejected by ntfy's real JSON field validation; no subscription was created.
   const json = await page.evaluate(async () => (await fetch('/v1/webpush', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
   })).status);
@@ -49,7 +49,7 @@ test('仅密钥 Web Push 原生请求兼容、跨站拒绝与设备能力', asyn
     endpoint: 'https://fcm.googleapis.com/fcm/send/fixture-never-registered',
     auth: 'test-auth', p256dh: 'test-key', topics: ['not-the-team-topic'],
   } });
-  expect(denied.status()).toBe(403); // ro ACL 不允许其它 topic，未储存虚构订阅。
+  expect(denied.status()).toBe(403); // The read-only ACL rejects other topics; no fictitious subscription is stored.
   const ssrf = await page.request.post(url, { headers, data: {
     endpoint: 'https://127.0.0.1/push', auth: 'test-auth', p256dh: 'test-key', topics: ['signaldesk'],
   } });
@@ -66,7 +66,7 @@ test('仅密钥 Web Push 原生请求兼容、跨站拒绝与设备能力', asyn
     await navigator.serviceWorker.ready;
     if (Notification.permission !== 'granted') {
       return { service_worker: 'registered', notification_permission: Notification.permission,
-        browser_subscription: 'unverified', error: '设备尚未授权通知，未尝试绕过权限', phone_delivery: 'unverified' };
+        browser_subscription: 'unverified', error: 'The device has not granted notification permission; no bypass was attempted', phone_delivery: 'unverified' };
     }
     const config = (window as unknown as { config: { web_push_public_key: string } }).config;
     const key = config.web_push_public_key;
@@ -75,7 +75,7 @@ test('仅密钥 Web Push 原生请求兼容、跨站拒绝与设备能力', asyn
     try {
       const subscription = await Promise.race([
         registration.pushManager.subscribe({ applicationServerKey: bytes, userVisibleOnly: true }),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('自动化浏览器订阅超时，真机送达未验证')), 20_000); }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Automated browser subscription timed out; delivery to a real phone is unverified')), 20_000); }),
       ]);
       const data = subscription.toJSON();
       const response = await fetch('/v1/webpush', { method: 'POST', body: JSON.stringify({
@@ -87,7 +87,7 @@ test('仅密钥 Web Push 原生请求兼容、跨站拒绝与设备能力', asyn
         subscription_http: response.status, unsubscribe_http: deleted.status, phone_delivery: 'unverified' };
     } catch (error) {
       return { service_worker: 'registered', notification_permission: Notification.permission,
-        browser_subscription: 'unverified', error: error instanceof Error ? error.message.slice(0, 160) : '未知浏览器错误',
+        browser_subscription: 'unverified', error: error instanceof Error ? error.message.slice(0, 160) : 'Unknown browser error',
         phone_delivery: 'unverified' };
     } finally {
       if (timer) clearTimeout(timer);
@@ -104,7 +104,8 @@ test('仅密钥 Web Push 原生请求兼容、跨站拒绝与设备能力', asyn
   if (capability.notification_permission === 'granted') {
     await expect(page.getByText('Background notifications', { exact: true })).toBeVisible();
   } else {
-    // 原生 ntfy 只有在设备授予通知权限后才显示后台开关；缺少权限不冒充订阅成功。
+    // Native ntfy shows the background toggle only after the device grants notification permission;
+    // missing permission is never reported as a successful subscription.
     await expect(page.getByText('Background notifications', { exact: true })).toHaveCount(0);
   }
   await page.screenshot({ path: path.join(output!, 'ntfy-background-settings.png'), fullPage: true });

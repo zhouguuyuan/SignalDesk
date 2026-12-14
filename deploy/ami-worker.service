@@ -1,5 +1,5 @@
 [Unit]
-Description=AMI 单生产 Worker
+Description=SignalDesk single production worker
 After=network.target postgresql@18-main.service
 Requires=postgresql@18-main.service
 StartLimitIntervalSec=300

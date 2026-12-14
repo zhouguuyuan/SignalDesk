@@ -12,15 +12,15 @@ from backend.api import key_portal, main
     "<link rel='manifest' href='/manifest.webmanifest' crossorigin='anonymous'>",
 ])
 def test_manifest_uses_authenticated_fetch_without_changing_app(tag):
-    html = '<html><head>' + tag + '<script src="/config.js"></script></head><body>原生应用</body></html>'
+    html = '<html><head>' + tag + '<script src="/config.js"></script></head><body>Native app</body></html>'
     result = key_portal.credentialed_manifest(html)
     assert result.count('crossorigin="use-credentials"') == 1
     assert 'anonymous' not in result
     assert '<script src="/config.js"></script>' in result
-    assert '<body>原生应用</body>' in result
+    assert '<body>Native app</body>' in result
 
 
-@pytest.mark.parametrize('html', ['<html>缺少清单</html>', '<link rel="manifest"><link rel="manifest">'])
+@pytest.mark.parametrize('html', ['<html>Manifest missing</html>', '<link rel="manifest"><link rel="manifest">'])
 def test_unexpected_upstream_document_is_actionable_error(html):
     with pytest.raises(HTTPException) as error:
         key_portal.credentialed_manifest(html)

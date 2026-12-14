@@ -8,24 +8,24 @@ export type NavigationItem = {
   icon: LucideIcon;
 };
 
-// group 只控制入口的位置，不关闭路由，也不改变服务端权限。
+// group controls navigation placement only; it neither disables routes nor changes server permissions.
 export const navigationItems = [
-  { href: '/radar', label: '趋势雷达', hint: '发现值得做的选题', group: 'primary', icon: Radar },
-  { href: '/production', label: '生产看板', hint: '跟进制作与交付', group: 'primary', icon: Factory },
-  { href: '/workflow', label: '工作流', hint: '配置采集与生成', group: 'primary', icon: GitBranch },
-  { href: '/settings', label: '设置', group: 'secondary', icon: Settings },
-  { href: '/plugins', label: '扩展插件', group: 'secondary', icon: Blocks },
+  { href: '/radar', label: 'Trend radar', hint: 'Discover stories worth covering', group: 'primary', icon: Radar },
+  { href: '/production', label: 'Production board', hint: 'Track production and delivery', group: 'primary', icon: Factory },
+  { href: '/workflow', label: 'Workflow', hint: 'Configure collection and generation', group: 'primary', icon: GitBranch },
+  { href: '/settings', label: 'Settings', group: 'secondary', icon: Settings },
+  { href: '/plugins', label: 'Extensions', group: 'secondary', icon: Blocks },
 ] satisfies readonly NavigationItem[];
 
 const contextualPages = [
-  { prefix: '/events/', label: '事件详情', parent: '/radar' },
-  { prefix: '/factory/', label: '内容工厂', parent: '/production' },
-  { prefix: '/notifications', label: '通知设置', parent: null },
+  { prefix: '/events/', label: 'Event details', parent: '/radar' },
+  { prefix: '/factory/', label: 'Content studio', parent: '/production' },
+  { prefix: '/notifications', label: 'Notification settings', parent: null },
 ] as const;
 
 export function resolveNavigation(pathname: string) {
   const context = contextualPages.find(page => pathname.startsWith(page.prefix));
   const activePath = context?.parent ?? pathname;
   const current = navigationItems.find(item => activePath === item.href || activePath.startsWith(`${item.href}/`));
-  return { current, pageLabel: context?.label ?? current?.label ?? '工作台' };
+  return { current, pageLabel: context?.label ?? current?.label ?? 'Workspace' };
 }

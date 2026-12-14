@@ -36,8 +36,8 @@ class AdapterSpec:
 
 _ADAPTERS: tuple[AdapterSpec, ...] = (
     AdapterSpec("rss", ("atom",), "RSS / Atom", True, True, collect_rss),
-    AdapterSpec("sitemap", (), "站点地图", False, True, collect_sitemap),
-    AdapterSpec("page", (), "网页", False, True, collect_page),
+    AdapterSpec("sitemap", (), "Sitemap", False, True, collect_sitemap),
+    AdapterSpec("page", (), "Web page", False, True, collect_page),
     AdapterSpec("hackernews", ("hn",), "Hacker News API", False, False, collect_hackernews),
     AdapterSpec("github", (), "GitHub API", False, False, collect_github),
     AdapterSpec("huggingface", ("hf",), "Hugging Face API", False, False, collect_huggingface),
@@ -64,4 +64,4 @@ def get_adapter(kind: str) -> AdapterSpec:
     try:
         return _BY_ALIAS[key]
     except KeyError:
-        raise ValueError(f"不支持的采集类型: {kind}") from None
+        raise ValueError(f"Unsupported collector type: {kind}") from None

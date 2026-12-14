@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""SignalDesk 本机开发入口。
+"""SignalDesk local development entry point.
 
-默认路线使用 Docker Compose；已有外部 PostgreSQL 时可完全使用原生进程。
-本脚本不会自动安装系统软件、修改 Docker 权限、删除数据或输出秘密。
+Use Docker Compose by default, or native processes with an existing external PostgreSQL database.
+This script never automatically installs system software, changes Docker permissions, deletes data, or prints secrets.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def _environment(instance: Path, env_file: Path) -> dict[str, str]:
 
 
 def _compose(env_file: Path, *arguments: str, dev: bool = False) -> list[str]:
-    # Compose 的变量文件只作为参数传递，避免把密钥放进命令输出。
+    # Pass the Compose variable file as an argument only, keeping keys out of command output.
     command = ["docker", "compose", "--env-file", str(env_file)]
     if dev:
         command.extend(["-f", "docker-compose.yml", "-f", "compose.dev.yml"])
@@ -70,8 +70,8 @@ def init(instance: Path, env_file: Path) -> None:
     from backend.bootstrap import initialize_instance
 
     result = initialize_instance(instance, env_file=env_file)
-    print(f"实例配置已就绪：{result['env_file']}")
-    print(f"管理员初始密码文件（仅本机可读）：{result['admin_password_file']}")
+    print(f"Instance configuration ready: {result['env_file']}")
+    print(f"Initial administrator password file (local access only): {result['admin_password_file']}")
 
 
 def setup(instance: Path, env_file: Path, native: bool = False) -> None:
@@ -79,15 +79,15 @@ def setup(instance: Path, env_file: Path, native: bool = False) -> None:
     env = _environment(instance, env_file)
     use_compose = not native and bool(shutil.which("docker")) and _uses_compose_database(env_file)
     if use_compose:
-        # db 的默认 Compose 配置不暴露宿主端口；setup 走 dev override。
+        # Default database Compose configuration exposes no host port; setup uses the development override.
         run(_compose(env_file, "up", "-d", "--wait", "db", dev=True), env=env)
     elif not native and _uses_compose_database(env_file):
-        raise SystemExit("当前配置使用 Compose 本地数据库，但未找到 Docker；请改用 --native 或已有 PostgreSQL URL。")
+        raise SystemExit("Configuration uses the local Compose database but Docker is unavailable; use --native or an existing PostgreSQL URL.")
     if not native:
         run(["uv", "sync", "--frozen"], env=env)
     uv_run = ["uv", "run", "--no-sync"] if native else ["uv", "run"]
-    # 系统 Python 的 init 可能因缺少依赖而仅完成文件初始化；在 uv 环境
-    # 显式再次运行，确保新实例的 instance.json 已落盘后才迁移/seed。
+    # System-Python init may initialize only files when dependencies are missing; run it again
+    # explicitly in the uv environment so instance.json exists before migrations and seeding.
     run([*uv_run, "python", "-m", "backend.bootstrap", "--instance-dir", str(instance),
          "--env-file", str(env_file)], env=env)
     run([*uv_run, "alembic", "upgrade", "head"], env=env)
@@ -98,7 +98,7 @@ def setup(instance: Path, env_file: Path, native: bool = False) -> None:
         for project in ("renderer", "frontend"):
             if (ROOT / project / "package-lock.json").exists():
                 run(["npm", "--prefix", project, "ci"], env=env)
-    print("环境已准备。管理员初始密码仅保存在上述受限文件中。")
+    print("Environment ready. The initial administrator password is stored only in the restricted file shown above.")
 
 
 def _selected(value: str | None) -> set[str]:
@@ -108,20 +108,20 @@ def _selected(value: str | None) -> set[str]:
     allowed = {"api", "worker", "scheduler", "frontend"}
     invalid = choices - allowed
     if invalid:
-        raise SystemExit(f"--only 含无效服务：{','.join(sorted(invalid))}")
+        raise SystemExit(f"--only contains invalid services: {','.join(sorted(invalid))}")
     if not choices:
-        raise SystemExit("--only 至少需要一个服务")
+        raise SystemExit("--only requires at least one service")
     return choices
 
 
 def start(instance: Path, env_file: Path, services: set[str], port: int, api_port: int, start_db: bool) -> None:
     if not env_file.exists():
-        raise SystemExit(f"找不到配置文件：{env_file}；请先运行 scripts/dev init")
+        raise SystemExit(f"Configuration file not found: {env_file}; run scripts/dev init first")
     env = _environment(instance, env_file)
     env["SIGNALDESK_API_URL"] = f"http://127.0.0.1:{api_port}"
     if start_db:
         if not shutil.which("docker"):
-            raise SystemExit("--start-db 需要 Docker；未执行 sudo 或修改 Docker 权限。")
+            raise SystemExit("--start-db requires Docker; sudo was not invoked and Docker permissions were not changed.")
         run(_compose(env_file, "up", "-d", "--wait", "db"), env=env)
     commands = {
         "api": ["uv", "run", "--no-sync", "uvicorn", "backend.api.main:app", "--host", "127.0.0.1", "--port", str(api_port)],
@@ -145,7 +145,7 @@ def start(instance: Path, env_file: Path, services: set[str], port: int, api_por
         for name in ("api", "worker", "scheduler", "frontend"):
             if name in services:
                 processes.append(subprocess.Popen(commands[name], cwd=ROOT, env=env, start_new_session=True))
-        print(f"工作台：http://localhost:{port}；API：{api_port}。Ctrl+C 只停止本次子进程。", flush=True)
+        print(f"Workspace: http://localhost:{port}; API: {api_port}. Ctrl+C stops only owned child processes.", flush=True)
         while processes and all(process.poll() is None for process in processes):
             try:
                 processes[0].wait(timeout=1)
@@ -163,7 +163,7 @@ def start(instance: Path, env_file: Path, services: set[str], port: int, api_por
 
 def stop(instance: Path, env_file: Path) -> None:
     if not shutil.which("docker"):
-        print("未找到 Docker；原生进程请在其终端按 Ctrl+C 停止。")
+        print("Docker not found; stop native processes with Ctrl+C in their own terminals.")
         return
     run(_compose(env_file, "stop"), env=_environment(instance, env_file))
 
@@ -179,13 +179,13 @@ def backup(instance: Path, env_file: Path) -> None:
         command = ["pg_dump", _database_url(env_file)]
     with target.open("xb") as output:
         run(command, env=command_env, stdout=output)
-    print(f"数据库备份已保存：{target}")
+    print(f"Database backup saved: {target}")
 
 
 def _database_health(instance: Path, env_file: Path) -> tuple[bool, str]:
-    """通过项目既有 psycopg 依赖做只读检查，不回显连接错误或 URL。"""
+    """Use the existing psycopg dependency for read-only checks without echoing connection errors or URLs."""
     if not env_file.exists() or not shutil.which("uv"):
-        return False, "无法使用 uv 环境检查；请先确认配置文件和项目依赖"
+        return False, "Cannot check through the uv environment; verify the configuration file and project dependencies first"
     probe = """from sqlalchemy import text
 from backend.db import engine
 with engine().connect() as connection:
@@ -203,42 +203,42 @@ with engine().connect() as connection:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return False, "数据库检查未完成；请确认 PostgreSQL 正在运行且已安装 vector 扩展"
+        return False, "Database check incomplete; verify that PostgreSQL is running and the vector extension is installed"
     if result.returncode:
-        return False, "数据库 SELECT 1/vector 检查失败；请确认 PostgreSQL URL、服务状态和 vector 扩展"
-    return True, "SELECT 1 与 vector 扩展检查通过"
+        return False, "Database SELECT 1/vector checks failed; verify the PostgreSQL URL, service status, and vector extension"
+    return True, "SELECT 1 and vector extension checks passed"
 
 
 def doctor(instance: Path, env_file: Path) -> int:
     checks = {
-        "配置文件": env_file.exists(),
+        "Configuration file": env_file.exists(),
         "Python": bool(shutil.which("python3") or shutil.which("python")),
         "uv": bool(shutil.which("uv")),
         "Node/npm": bool(shutil.which("npm")),
-        "PostgreSQL 客户端（备份可选）": bool(shutil.which("pg_isready") or shutil.which("psql")),
-        "Docker（可选）": bool(shutil.which("docker")),
+        "PostgreSQL client (optional for backup)": bool(shutil.which("pg_isready") or shutil.which("psql")),
+        "Docker (optional)": bool(shutil.which("docker")),
     }
     for name, passed in checks.items():
-        print(f"[{('OK' if passed else '缺失')}] {name}")
+        print(f"[{('OK' if passed else 'Missing')}] {name}")
     database_ok, database_message = _database_health(instance, env_file)
-    print(f"[{('OK' if database_ok else '失败')}] 数据库：{database_message}")
+    print(f"[{('OK' if database_ok else 'Failed')}] Database: {database_message}")
     if env_file.exists():
-        print(f"实例目录：{instance}")
-        print("数据库模式：按 SIGNALDESK_DATABASE_URL 使用已配置数据库（不根据端口推断部署方式）")
-    required = all(checks[name] for name in ("配置文件", "Python", "uv", "Node/npm"))
+        print(f"Instance directory: {instance}")
+        print("Database mode: use the database configured by SIGNALDESK_DATABASE_URL; do not infer deployment mode from its port")
+    required = all(checks[name] for name in ("Configuration file", "Python", "uv", "Node/npm"))
     return 0 if required and database_ok else 1
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["init", "setup", "start", "stop", "backup", "doctor"])
-    parser.add_argument("--instance-dir", type=Path, help="实例数据、配置和受限密码文件目录")
-    parser.add_argument("--env-file", type=Path, help="环境文件路径；默认 INSTANCE_DIR/.env")
-    parser.add_argument("--only", help="仅启动逗号分隔的 api,worker,scheduler,frontend")
-    parser.add_argument("--port", type=int, default=3100, help="前端端口")
-    parser.add_argument("--api-port", type=int, default=8188, help="API 端口")
-    parser.add_argument("--start-db", action="store_true", help="显式通过 Docker 启动数据库")
-    parser.add_argument("--native", action="store_true", help="setup 时跳过 Docker、uv sync 和 npm 安装，使用已有依赖")
+    parser.add_argument("--instance-dir", type=Path, help="Instance data, configuration, and restricted password-file directory")
+    parser.add_argument("--env-file", type=Path, help="Environment file path; defaults to INSTANCE_DIR/.env")
+    parser.add_argument("--only", help="Start only the comma-separated api,worker,scheduler,frontend services")
+    parser.add_argument("--port", type=int, default=3100, help="Frontend port")
+    parser.add_argument("--api-port", type=int, default=8188, help="API port")
+    parser.add_argument("--start-db", action="store_true", help="Explicitly start the database through Docker")
+    parser.add_argument("--native", action="store_true", help="Use existing dependencies during setup, skipping Docker, uv sync, and npm installation")
     args = parser.parse_args()
     instance, env_file = _paths(args)
     if args.command == "init":

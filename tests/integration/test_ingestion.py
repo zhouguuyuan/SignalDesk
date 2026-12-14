@@ -1,3 +1,4 @@
+# Deliberate multilingual input coverage; product copy and test descriptions are English.
 import pytest
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import select

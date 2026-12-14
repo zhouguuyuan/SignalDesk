@@ -1,4 +1,4 @@
-"""只从已有标题/摘要回填标签，不联网、不修改事件生命周期、不补通知。"""
+"""Backfill tags only from existing titles and summaries, without networking, lifecycle changes, or new notifications."""
 from sqlalchemy import select
 
 from backend.db import db_session
@@ -8,7 +8,7 @@ from backend.preferences.service import classify, load_tags, set_event_tags
 
 def backfill_tags(*, dry_run=False, batch_size=100, limit=None, after="", reclassify=False):
     if not 1 <= batch_size <= 1000 or (limit is not None and limit < 1):
-        raise ValueError("batch-size 须为 1—1000，limit 须为正整数")
+        raise ValueError("batch-size must be 1–1000 and limit must be a positive integer")
     scanned = changed = 0
     cursor = after
     while limit is None or scanned < limit:

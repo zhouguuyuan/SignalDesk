@@ -32,7 +32,7 @@ def test_render_rejects_unresolved_environment_tokens(tmp_path):
     template = tmp_path / 'site.caddy'
     template.write_text('{$SIGNALDESK_AMI_HOST}\n{$SIGNALDESK_NTFY_HOST}\n')
 
-    with pytest.raises(RuntimeError, match='未替换'):
+    with pytest.raises(RuntimeError, match='unresolved environment variables'):
         activate_first.render(template, {'{$SIGNALDESK_AMI_HOST}': 'ami.example.com'})
 
 

@@ -40,7 +40,7 @@ async def test_semantic_scoring_does_not_invent_heat(monkeypatch):
 
     monkeypatch.setattr(client, "complete_json", configured)
     scores, warning = await service._semantic_score_status(
-        ArticleInput(url="https://example.org/fixture", title="固定测试", content="固定测试正文"),
+        ArticleInput(url="https://example.org/fixture", title="Test fixture", content="Fixture body text"),
         {"semantic_scoring": True, "factors": {"importance": 10}},
     )
     assert scores == {"relevance": 80, "producibility": 90}
@@ -51,11 +51,11 @@ async def test_semantic_scoring_budget_failure_is_observable(monkeypatch):
     from backend.llm import client
 
     async def unavailable(*args):
-        raise BudgetExceeded("固定测试：预算不足")
+        raise BudgetExceeded("Fixture: insufficient budget")
 
     monkeypatch.setattr(client, "complete_json", unavailable)
     scores, warning = await service._semantic_score_status(
-        ArticleInput(url="https://example.org/fixture", title="固定测试", content="固定测试正文"),
+        ArticleInput(url="https://example.org/fixture", title="Test fixture", content="Fixture body text"),
         {"semantic_scoring": True},
     )
     assert scores == {}

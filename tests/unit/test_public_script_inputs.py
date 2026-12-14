@@ -52,7 +52,7 @@ def test_public_scripts_do_not_import_private_session_reader():
 def test_browser_wrappers_require_notification_target_before_side_effects(monkeypatch, entrypoint, extra):
     monkeypatch.delenv('SIGNALDESK_E2E_NTFY_URL', raising=False)
     monkeypatch.setattr(sys, 'argv', [entrypoint.__name__, '--base-url', 'https://ami.example.com', *extra])
-    monkeypatch.setattr(entrypoint, 'read_access_key', lambda: pytest.fail('缺少目标时不应读取密钥'))
+    monkeypatch.setattr(entrypoint, 'read_access_key', lambda: pytest.fail('Do not read the key when the target is missing'))
     with pytest.raises(SystemExit) as error:
         entrypoint.main()
     assert error.value.code == 2

@@ -1,4 +1,4 @@
-"""初始化事件、持久任务、证据、生产与反馈数据。"""
+"""Initialize events, persistent tasks, evidence, production, and feedback data."""
 
 from alembic import op
 from pathlib import Path
@@ -11,7 +11,7 @@ depends_on = None
 
 def upgrade():
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
-    # 初始 SQL 由建表模型生成后冻结，未来模型变更不能改写历史迁移。
+    # Initial SQL was generated from table models and frozen; future model changes must not rewrite historical migrations.
     sql = (Path(__file__).parents[1] / "initial.sql").read_text()
     for statement in sql.split(";"):
         if statement.strip():
@@ -19,4 +19,4 @@ def upgrade():
 
 
 def downgrade():
-    raise RuntimeError("为防止误删生产数据，不提供自动删除全部业务表的 downgrade；请从备份恢复")
+    raise RuntimeError("To prevent accidental production-data deletion, automatic downgrade does not drop all business tables; restore from a backup")

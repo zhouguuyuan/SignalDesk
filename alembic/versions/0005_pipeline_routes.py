@@ -1,4 +1,4 @@
-"""固定流水线快照与模型路由记录；保留原内容版本/用户数据。"""
+"""Record fixed pipeline snapshots and model routes while retaining existing content versions and user data."""
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql

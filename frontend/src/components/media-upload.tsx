@@ -75,7 +75,7 @@ export function MediaUpload({ eventId, jobs = [], onRefresh }: MediaUploadProps)
   async function upload() {
     if (!file) return;
     if (file.size > MAX_MEDIA_SIZE) {
-      setUploadError('录制文件不能超过 500 MiB。');
+      setUploadError('Recording files must not exceed 500 MiB.');
       return;
     }
     setUploading(true);
@@ -86,7 +86,7 @@ export function MediaUpload({ eventId, jobs = [], onRefresh }: MediaUploadProps)
       setMedia({ id: uploaded.id, size: uploaded.size });
       setLocalStatus('');
     } catch (error) {
-      setUploadError(error instanceof ApiError ? error.message : '录制上传失败，请重试。');
+      setUploadError(error instanceof ApiError ? error.message : 'Could not upload the recording. Please try again.');
     } finally {
       setUploading(false);
     }
@@ -109,29 +109,29 @@ export function MediaUpload({ eventId, jobs = [], onRefresh }: MediaUploadProps)
       }
       await onRefresh?.();
     } catch (error) {
-      setAlignError(error instanceof ApiError ? error.message : '提交对齐失败，请重试。');
+      setAlignError(error instanceof ApiError ? error.message : 'Could not submit alignment. Please try again.');
     } finally {
       setAligning(false);
     }
   }
 
-  return <Panel title="录制与对齐">
+  return <Panel title="Recording and alignment">
     <div style={{ display: 'grid', gap: 12 }}>
-      <p className="stat-note" style={{ margin: 0 }}>先完成内容计划，再上传录制文件并明确提交对齐。上传成功不等于 ASR 已完成。</p>
+      <p className="stat-note" style={{ margin: 0 }}>Complete the content plan, upload a recording, then explicitly submit alignment. A successful upload does not mean ASR is complete.</p>
       <label htmlFor="recording-file" style={{ display: 'grid', gap: 6 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>录制文件</span>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>Recording file</span>
         <input id="recording-file" type="file" accept={ACCEPTED_MEDIA} onChange={onFileChange} disabled={uploading || aligning} />
       </label>
       {file && !media && <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--muted)', fontSize: 12 }}><FileAudio size={15} />{file.name} · {formatSize(file.size)}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <Button variant="secondary" loading={uploading} disabled={uploading || !file || Boolean(media)} onClick={upload}><UploadCloud size={14} />上传录制</Button>
-        <Button loading={aligning} disabled={aligning || uploading || (!media && !currentJob) || ['queued', 'running', 'retry_wait', 'success', 'succeeded'].includes(status)} onClick={submitAlignment}>{status === 'blocked' || status === 'failed' ? '重试对齐' : '提交对齐'}</Button>
+        <Button variant="secondary" loading={uploading} disabled={uploading || !file || Boolean(media)} onClick={upload}><UploadCloud size={14} />Upload recording</Button>
+        <Button loading={aligning} disabled={aligning || uploading || (!media && !currentJob) || ['queued', 'running', 'retry_wait', 'success', 'succeeded'].includes(status)} onClick={submitAlignment}>{status === 'blocked' || status === 'failed' ? 'Retry alignment' : 'Submit alignment'}</Button>
       </div>
-      {uploadError && <p role="alert" style={{ color: 'var(--red)', margin: 0, fontSize: 12 }}>上传失败：{uploadError}</p>}
+      {uploadError && <p role="alert" style={{ color: 'var(--red)', margin: 0, fontSize: 12 }}>Upload failed: {uploadError}</p>}
       {hasStatusPanel && <div style={{ display: 'grid', gap: 5, padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 8 }}>
-        {media ? <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}><CheckCircle2 size={15} color="var(--green)" />录制已上传 · {formatSize(media.size)}<span style={{ color: 'var(--muted)' }}>（{isAsrComplete ? 'ASR 已完成' : 'ASR 尚未完成'}）</span></div> : <div style={{ fontSize: 12, color: 'var(--muted)' }}>已有对齐任务，录制文件需重新选择后才能替换。</div>}
-        {status ? <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}><span>对齐任务</span><strong>{status === 'blocked' ? '需要配置后重试' : status === 'failed' ? '对齐失败' : status === 'success' || status === 'succeeded' ? 'ASR 已完成' : status === 'queued' ? '正在排队' : status === 'running' ? '正在执行' : status === 'retry_wait' ? '等待重试' : status}</strong></div> : <p className="stat-note" style={{ margin: 0 }}>尚未提交对齐。</p>}
-        {statusError && <p role="alert" style={{ color: 'var(--red)', margin: 0, fontSize: 12 }}>对齐错误：{statusError}</p>}
+        {media ? <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}><CheckCircle2 size={15} color="var(--green)" />Recording uploaded · {formatSize(media.size)}<span style={{ color: 'var(--muted)' }}>({isAsrComplete ? 'ASR complete' : 'ASR not yet complete'})</span></div> : <div style={{ fontSize: 12, color: 'var(--muted)' }}>An alignment task already exists. Select a recording file again to replace it.</div>}
+        {status ? <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}><span>Alignment task</span><strong>{status === 'blocked' ? 'Configure before retrying' : status === 'failed' ? 'Alignment failed' : status === 'success' || status === 'succeeded' ? 'ASR complete' : status === 'queued' ? 'Queued' : status === 'running' ? 'Running' : status === 'retry_wait' ? 'Waiting to retry' : status}</strong></div> : <p className="stat-note" style={{ margin: 0 }}>Alignment has not been submitted.</p>}
+        {statusError && <p role="alert" style={{ color: 'var(--red)', margin: 0, fontSize: 12 }}>Alignment error: {statusError}</p>}
       </div>}
     </div>
   </Panel>;

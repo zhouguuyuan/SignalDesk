@@ -2,11 +2,11 @@
 # They do not enable sources, create jobs, or change the active instance config.
 presets:
   - id: ai-default
-    name: AI 重大事件（默认）
-    description: 现有 AI 重大事件编辑规则，覆盖模型发布、能力、研究、行业和产品。
+    name: Major AI events (default)
+    description: Existing editorial rules for major AI events, covering model releases, capabilities, research, industry, and products.
     topic:
       id: ai
-      name: AI 科技
+      name: AI technology
       selection_strategy: ai_major
       include: []
       exclude: []
@@ -16,21 +16,21 @@ presets:
       tags: []
       minimum_importance: 80
   - id: climate-keywords
-    name: 气候变化关键词
-    description: 跨领域示例：只按气候相关词筛选，不把关键词命中当作重大事件。
+    name: Climate change keywords
+    description: "Cross-domain example: filters only by climate-related terms and does not treat keyword hits as major events."
     topic:
       id: climate
-      name: 气候变化
+      name: Climate change
       selection_strategy: keywords
       include:
         - climate
-        - 气候
+        - climate change
       exclude:
         - sports
-        - 体育
+        - sport
       categories:
         - topic_match
-      query: climate OR 气候
+      query: climate OR "climate change"
       source_ids: null
       tags:
         - climate

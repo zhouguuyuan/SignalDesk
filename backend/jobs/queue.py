@@ -1,4 +1,4 @@
-"""PostgreSQL 持久队列：事务入队、租约与迟到结果隔离。"""
+"""Persistent PostgreSQL queue with transactional enqueueing, leases, and stale-result isolation."""
 
 from datetime import timedelta
 from sqlalchemy import select, update, or_, and_
@@ -44,7 +44,7 @@ def claim(worker_id: str):
         session.execute(
             update(Job)
             .where(Job.status == "running", Job.lease_until < at, Job.attempts >= settings.max_job_attempts)
-            .values(status="failed", error="租约过期且重试次数已耗尽")
+            .values(status="failed", error="Lease expired and retries exhausted")
         )
         eligible = or_(
             and_(Job.status.in_(["queued", "retry_wait"]), Job.run_after <= at),
@@ -88,7 +88,7 @@ def heartbeat(job_id: str, token: int):
 def lock_attempt(session, job_id: str, token: int):
     job = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
     if not job or job.status != "running" or job.attempt_token != token or job.lease_until <= now():
-        raise StaleAttempt("当前任务租约已失效，拒绝写入迟到结果")
+        raise StaleAttempt("The current task lease is no longer valid; stale results will not be written")
     return job
 
 

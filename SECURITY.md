@@ -1,18 +1,18 @@
-# 安全策略
+# Security Policy
 
-如果你发现了 SignalDesk 的安全漏洞，请通过 GitHub 的 [Private vulnerability reporting](https://github.com/zhouguuyuan/SignalDesk/security/advisories/new) 私密提交，切勿在公开 Issue、PR 或讨论中披露未修复的漏洞细节或敏感凭据。
+If you find a security vulnerability in SignalDesk, report it privately through GitHub [Private vulnerability reporting](https://github.com/zhouguuyuan/SignalDesk/security/advisories/new). Never disclose unfixed vulnerability details or sensitive credentials in public issues, PRs, or discussions.
 
-## 报告建议包含的信息
+## What to include in a report
 
-- 受影响的版本、提交或文件路径；
-- 最小复现步骤与前置条件；
-- 实际行为、预期影响范围及可行的修复建议；
-- 脱敏后的日志或请求示例（请使用占位符替换任何 token、密码、cookie、数据库连接串或私人地址）。
+- Affected version, commit, or file path;
+- Minimal reproduction steps and prerequisites;
+- Actual behavior, expected impact, and possible fixes;
+- Sanitized logs or request examples (replace any tokens, passwords, cookies, database connection strings, or private addresses with placeholders).
 
-如漏洞报告涉及已泄露的密钥，请先立即在对应上游服务吊销或轮换该密钥。
+If the report involves a leaked key, revoke or rotate that key with the upstream service immediately first.
 
-## 安全设计基线
+## Security baseline
 
-- **凭据隔离**：`.env`、`admin-password`、`instance.json` 与 `storage/` 均属于本地敏感运行数据；浏览器不持有模型或数据库密钥，所有写操作均需经过会话 Cookie 与 `X-CSRF-Token` 校验。
-- **采集边界**：仅允许经 DNS/协议/重定向校验的公开 HTTP(S) 信源，防止 SSRF 访问内网地址。
-- **外部输入与插件**：外部文章、模型返回与上传文件均按不可信数据处理，导出前会重新校验事实引用与路径边界；命令行插件被视为部署者受信任的本机代码，不开放网页上传或远程下载执行。
+- **Credential isolation**: `.env`, `admin-password`, `instance.json`, and `storage/` are sensitive local runtime data. The browser never holds model or database keys, and every write operation is validated with the session cookie and `X-CSRF-Token`.
+- **Collection boundary**: only public HTTP(S) sources that pass DNS/protocol/redirect validation are allowed, preventing SSRF access to internal addresses.
+- **External input and plugins**: external articles, model responses, and uploaded files are treated as untrusted data, and fact references and path boundaries are revalidated before export. Command-line plugins are considered trusted local code supplied by the deployer; there is no web upload or remote download-and-execute.

@@ -4,7 +4,7 @@ from backend.models import Source,Article
 
 def test_vector_model_namespace(postgres):
     with db_session() as s:
-        s.add(Source(id='fixture',name='测试来源',kind='rss',url='https://example.org/feed'))
+        s.add(Source(id='fixture',name='Test source',kind='rss',url='https://example.org/feed'))
         s.flush()
         s.add_all([
             Article(source_id='fixture',url='https://example.org/a',title='A',content_hash='a',embedding=[1,0],embedding_model='fixture2'),

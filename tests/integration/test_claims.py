@@ -17,7 +17,7 @@ def create_user(username,role='editor'):
 def test_claim_atomic_and_repeat(postgres):
     u1,u2=create_user('one'),create_user('two')
     with db_session() as s:
-        event=Event(title='固定测试事件，非真实新闻')
+        event=Event(title='Synthetic test event, not real news')
         s.add(event)
         s.flush()
         eid=event.id

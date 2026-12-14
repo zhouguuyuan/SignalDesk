@@ -1,4 +1,4 @@
-# AMI 独立站点。部署前由激活工具以 SIGNALDESK_AMI_HOST 渲染，或让 Caddy 读取同名环境变量。
+# Independent SignalDesk site. Before deployment, render SIGNALDESK_AMI_HOST with the activation tool or let Caddy read the environment variable.
 {$SIGNALDESK_AMI_HOST} {
     encode zstd gzip
     header {

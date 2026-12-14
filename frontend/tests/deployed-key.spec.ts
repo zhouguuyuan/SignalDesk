@@ -12,11 +12,11 @@ test.use({
   ...(proxy ? { proxy: { server: proxy } } : {}),
 });
 
-test('仅密钥登录与私有通知读取', async ({ page, request }) => {
-  test.skip(!baseUrl || !ntfyUrl || !accessKey, '需显式设置 SIGNALDESK_E2E_BASE_URL、SIGNALDESK_E2E_NTFY_URL 和 SIGNALDESK_ACCESS_KEY');
+test('Key-only sign-in and private notification reads', async ({ page, request }) => {
+  test.skip(!baseUrl || !ntfyUrl || !accessKey, 'Set SIGNALDESK_E2E_BASE_URL, SIGNALDESK_E2E_NTFY_URL, and SIGNALDESK_ACCESS_KEY explicitly');
   test.setTimeout(100_000);
   const output = process.env.AMI_KEY_EVIDENCE;
-  test.skip(!output, '需显式设置证据目录');
+  test.skip(!output, 'Set an evidence directory explicitly');
   fs.mkdirSync(output!, { recursive: true });
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -27,11 +27,11 @@ test('仅密钥登录与私有通知读取', async ({ page, request }) => {
   await page.goto(baseUrl + '/login');
   await expect(page.locator('input')).toHaveCount(1);
   await page.screenshot({ path: path.join(output!, 'ami-key-entry.png'), fullPage: true });
-  await page.getByLabel('访问密钥').fill('fixture-wrong');
-  await page.getByRole('button', { name: '进入工作台' }).click();
-  await expect(page.locator('.login-error')).toContainText('密钥不正确');
-  await page.getByLabel('访问密钥').fill(accessKey!);
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByLabel('Access key').fill('fixture-wrong');
+  await page.getByRole('button', { name: 'Open workspace' }).click();
+  await expect(page.locator('.login-error')).toContainText('Incorrect key');
+  await page.getByLabel('Access key').fill(accessKey!);
+  await page.getByRole('button', { name: 'Open workspace' }).click();
   await page.waitForURL('**/radar');
   expect((await page.request.get(baseUrl + '/api/events')).status()).toBe(200);
   const cookie = (await page.context().cookies(baseUrl)).find(c => c.name === 'signaldesk_session');
@@ -45,11 +45,11 @@ test('仅密钥登录与私有通知读取', async ({ page, request }) => {
   await page.waitForURL('**/_key');
   await expect(page.locator('input')).toHaveCount(1);
   await page.screenshot({ path: path.join(output!, 'ntfy-key-entry.png'), fullPage: true });
-  await page.getByLabel('访问密钥').fill('fixture-wrong');
-  await page.getByRole('button', { name: '进入通知中心' }).click();
-  await expect(page.getByRole('alert')).toContainText('密钥不正确');
-  await page.getByLabel('访问密钥').fill(accessKey!);
-  await page.getByRole('button', { name: '进入通知中心' }).click();
+  await page.getByLabel('Access key').fill('fixture-wrong');
+  await page.getByRole('button', { name: 'Open notification center' }).click();
+  await expect(page.getByRole('alert')).toContainText('Incorrect key');
+  await page.getByLabel('Access key').fill(accessKey!);
+  await page.getByRole('button', { name: 'Open notification center' }).click();
   await page.waitForURL('**/signaldesk');
   await expect(page.getByText('signaldesk', { exact: true }).first()).toBeVisible();
   const response = await page.request.get(ntfyUrl + '/signaldesk/json?poll=1&since=all');

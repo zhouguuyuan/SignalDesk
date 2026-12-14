@@ -1,5 +1,5 @@
 export const contentFactoryConfig = {
-  title: '内容工厂',
-  description: '预览、口播和来源引用保持同一份计划。',
+  title: 'Content studio',
+  description: 'Keep previews, narration, and source citations aligned with one content plan.',
   showAudioInput: true,
 } as const;

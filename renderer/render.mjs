@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * SignalDesk 可编辑演示文稿渲染器。
- * 输入只被当作数据处理：不访问外部 URL，不执行报告中的文本。
+ * SignalDesk editable presentation renderer.
+ * Treat input only as data: never access external URLs or execute text from reports.
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -41,12 +41,13 @@ const MEDIA = Object.freeze({
 const hasCjk = (text) => /[㐀-鿿]/u.test(String(text));
 const fontFor = (text) => hasCjk(text) ? FONT_CN : FONT_LATIN;
 
-/** 长文本不被静默裁切；超出时留下可见的折叠标记。 */
+/** Never silently truncate long text; show a visible note when content is folded. */
 export function truncateForSlide(value, maxChars = 120) {
   const text = String(value ?? '').replace(/\s+/gu, ' ').trim();
   if (text.length <= maxChars) return { text, overflow: false };
-  const keep = Math.max(12, maxChars - 15);
-  return { text: `${text.slice(0, keep)}…\n（内容过长，已折叠；详见讲稿）`, overflow: true };
+  const suffix = '…\n(See notes)';
+  const keep = Math.max(12, maxChars - suffix.length);
+  return { text: `${text.slice(0, keep)}${suffix}`, overflow: true };
 }
 
 export function sceneDurationTotal(scenes = []) {
@@ -57,11 +58,11 @@ export function selectVariant(plan, requested = '90s') {
   const variants = plan?.variants ?? {};
   const variant = variants[requested];
   if (!variant) {
-    const available = Object.keys(variants).join(', ') || '无';
-    throw new Error(`缺少 ${requested} 变体；可用变体：${available}`);
+    const available = Object.keys(variants).join(', ') || 'none';
+    throw new Error(`Missing ${requested} variant; available variants: ${available}`);
   }
   if (!Array.isArray(variant.scenes) || variant.scenes.length === 0) {
-    throw new Error(`${requested} 变体没有分镜`);
+    throw new Error(`${requested} variant has no scenes`);
   }
   return variant;
 }
@@ -70,19 +71,19 @@ export function resolveOutputFile(outDir, relativePath) {
   const root = path.resolve(outDir);
   const target = path.resolve(root, relativePath);
   if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-    throw new Error(`输出路径越界：${relativePath}`);
+    throw new Error(`Output path escapes the export directory: ${relativePath}`);
   }
   return target;
 }
 
 function validateInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new Error('输入必须是 JSON 对象');
+    throw new Error('Input must be a JSON object');
   }
-  if (!input.plan || typeof input.plan !== 'object') throw new Error('输入缺少 plan');
-  if (!input.report || typeof input.report !== 'object') throw new Error('输入缺少 report');
-  if (typeof input.plan.title !== 'string' || !input.plan.title.trim()) throw new Error('plan.title 不能为空');
-  if (typeof input.report.event_id !== 'string') throw new Error('report.event_id 不能为空');
+  if (!input.plan || typeof input.plan !== 'object') throw new Error('Input is missing plan');
+  if (!input.report || typeof input.report !== 'object') throw new Error('Input is missing report');
+  if (typeof input.plan.title !== 'string' || !input.plan.title.trim()) throw new Error('plan.title must not be empty');
+  if (typeof input.report.event_id !== 'string') throw new Error('report.event_id must not be empty');
   return input;
 }
 
@@ -119,7 +120,7 @@ export function buildSlideModel(scene, report, variantName = '90s') {
   };
 }
 
-/** 只有同一指标的两条以上、带完整来源和版本信息的数据才可进入比较图。 */
+/** Comparison charts require at least two observations of the same metric with complete source and version information. */
 export function comparableBenchmarks(report) {
   const raw = Array.isArray(report?.benchmark_comparisons) ? report.benchmark_comparisons : [];
   const valid = raw.filter((item) => Number.isFinite(Number(item?.value))
@@ -185,8 +186,8 @@ function addHeader(slide, ShapeType, model, vertical = false) {
 
 function addFooter(slide, ShapeType, model, vertical = false) {
   addLine(slide, ShapeType, vertical ? 0.45 : 0.65, vertical ? 12.66 : 7.08, vertical ? 6.6 : 12.0, 0, COLORS.line, 0.7);
-  addText(slide, '证据优先 · 未知态不补零', { x: vertical ? 0.45 : 0.65, y: vertical ? 12.78 : 7.16, w: 2.4, h: 0.18 }, { fontSize: 7, color: COLORS.muted });
-  addText(slide, model.data.sources.length ? `来源 ${model.data.sources.length} 个` : '来源未提供', { x: vertical ? 5.0 : 10.0, y: vertical ? 12.78 : 7.16, w: vertical ? 2.05 : 2.65, h: 0.18 }, { fontSize: 7, color: COLORS.muted, align: 'right' });
+  addText(slide, 'Evidence first · Unknowns stay unknown', { x: vertical ? 0.45 : 0.65, y: vertical ? 12.78 : 7.16, w: 2.4, h: 0.18 }, { fontSize: 7, color: COLORS.muted });
+  addText(slide, model.data.sources.length ? `Sources: ${model.data.sources.length}` : 'No sources provided', { x: vertical ? 5.0 : 10.0, y: vertical ? 12.78 : 7.16, w: vertical ? 2.05 : 2.65, h: 0.18 }, { fontSize: 7, color: COLORS.muted, align: 'right' });
 }
 
 function addTitle(slide, text, vertical = false, y = 0.98) {
@@ -196,12 +197,12 @@ function addTitle(slide, text, vertical = false, y = 0.98) {
 }
 
 function addBullets(slide, bullets, box, options = {}) {
-  const items = bullets.length ? bullets : ['暂无可核验内容'];
+  const items = bullets.length ? bullets : ['No verifiable content yet'];
   const text = items.map((item) => `• ${item}`).join('\n');
   addText(slide, text, box, { fontSize: options.fontSize ?? 13, breakLine: true, valign: 'top', paraSpaceAfterPt: 10, color: options.color ?? COLORS.ink });
 }
 
-function addUnknown(slide, ShapeType, box, label = '未知态 · 未提供可比真实数据') {
+function addUnknown(slide, ShapeType, box, label = 'Unknown · No comparable observed data') {
   addBox(slide, ShapeType, box.x, box.y, box.w, box.h, COLORS.canvas, true, COLORS.line);
   addText(slide, label, { x: box.x + 0.18, y: box.y + box.h / 2 - 0.18, w: box.w - 0.36, h: 0.36 }, { fontSize: 13, bold: true, color: COLORS.muted, align: 'center' });
 }
@@ -219,15 +220,15 @@ function renderBreaking(slide, ShapeType, model, vertical) {
   addText(slide, 'BREAKING NEWS', { x: vertical ? 0.45 : 0.65, y: labelY, w: 1.55, h: 0.28 }, { fontSize: 9, bold: true, color: COLORS.paper, fill: { color: COLORS.red }, margin: 0.08, align: 'center' });
   const bodyY = vertical ? 2.45 : 2.28;
   const bodyW = vertical ? 6.6 : 8.25;
-  addText(slide, model.narration || '暂无摘要', { x: vertical ? 0.45 : 0.65, y: bodyY, w: bodyW, h: vertical ? 1.38 : 1.25 }, { fontSize: vertical ? 15 : 16, color: COLORS.ink, breakLine: true, valign: 'top' });
+  addText(slide, model.narration || 'No summary yet', { x: vertical ? 0.45 : 0.65, y: bodyY, w: bodyW, h: vertical ? 1.38 : 1.25 }, { fontSize: vertical ? 15 : 16, color: COLORS.ink, breakLine: true, valign: 'top' });
   const statY = vertical ? 4.35 : 3.95;
   const statW = vertical ? 2.03 : 2.55;
   const gap = 0.15;
-  addStatCard(slide, ShapeType, vertical ? 0.45 : 0.65, statY, statW, 1.12, '已确认事实', String(model.data.facts.length), COLORS.aqua);
-  addStatCard(slide, ShapeType, vertical ? 0.45 + statW + gap : 0.65 + statW + gap, statY, statW, 1.12, '来源', String(model.data.sources.length), COLORS.blue);
-  addStatCard(slide, ShapeType, vertical ? 0.45 + (statW + gap) * 2 : 0.65 + (statW + gap) * 2, statY, statW, 1.12, '待核验声明', String(Array.isArray(model.data.visual.claims) ? model.data.visual.claims.length : 0), COLORS.orange);
+  addStatCard(slide, ShapeType, vertical ? 0.45 : 0.65, statY, statW, 1.12, 'Confirmed facts', String(model.data.facts.length), COLORS.aqua);
+  addStatCard(slide, ShapeType, vertical ? 0.45 + statW + gap : 0.65 + statW + gap, statY, statW, 1.12, 'Sources', String(model.data.sources.length), COLORS.blue);
+  addStatCard(slide, ShapeType, vertical ? 0.45 + (statW + gap) * 2 : 0.65 + (statW + gap) * 2, statY, statW, 1.12, 'Unverified claims', String(Array.isArray(model.data.visual.claims) ? model.data.visual.claims.length : 0), COLORS.orange);
   addBox(slide, ShapeType, vertical ? 0.45 : 9.45, vertical ? 5.95 : 1.02, vertical ? 6.6 : 3.2, vertical ? 3.4 : 5.05, COLORS.softBlue, true, 'C9DDF7');
-  addText(slide, '编辑提示', { x: vertical ? 0.7 : 9.7, y: vertical ? 6.22 : 1.32, w: vertical ? 1.5 : 1.4, h: 0.25 }, { fontSize: 11, bold: true, color: COLORS.blue });
+  addText(slide, 'Editorial note', { x: vertical ? 0.7 : 9.7, y: vertical ? 6.22 : 1.32, w: vertical ? 1.5 : 1.4, h: 0.25 }, { fontSize: 11, bold: true, color: COLORS.blue });
   addBullets(slide, model.bullets.slice(0, 4), { x: vertical ? 0.7 : 9.7, y: vertical ? 6.62 : 1.78, w: vertical ? 5.95 : 2.65, h: vertical ? 2.35 : 3.75 }, { fontSize: vertical ? 13 : 12 });
 }
 
@@ -240,9 +241,9 @@ function renderOverview(slide, ShapeType, model, vertical) {
   const xs = vertical ? [0.45, 0.45, 0.45] : [0.65, 0.65 + w + gap, 0.65 + (w + gap) * 2];
   const ys = vertical ? [y, y + h + gap, y + (h + gap) * 2] : [y, y, y];
   const cards = [
-    ['发生了什么', model.narration || '暂无摘要', COLORS.softBlue, COLORS.blue],
-    ['可确认范围', model.data.facts.length ? `${model.data.facts.length} 条事实已带来源引用` : '暂无已确认事实', COLORS.softAqua, COLORS.aqua],
-    ['传播边界', model.bullets[0] || '未提供受众或传播边界', COLORS.softOrange, COLORS.orange],
+    ['What happened', model.narration || 'No summary yet', COLORS.softBlue, COLORS.blue],
+    ['Confirmed scope', model.data.facts.length ? `${model.data.facts.length} facts with source citations` : 'No confirmed facts yet', COLORS.softAqua, COLORS.aqua],
+    ['Distribution scope', model.bullets[0] || 'No audience or distribution scope provided', COLORS.softOrange, COLORS.orange],
   ];
   cards.forEach(([label, text, fill, tone], i) => {
     addBox(slide, ShapeType, xs[i], ys[i], w, h, fill, true, tone);
@@ -263,7 +264,7 @@ async function renderBenchmarkChart(benchmarks, width, height) {
   instance.setOption({
     animation: false,
     backgroundColor: '#FFFFFF',
-    title: { text: String(benchmarks[0]?.metric ?? '测评指标'), left: 20, top: 8, textStyle: { fontSize: 24, color: '#191919' } },
+    title: { text: String(benchmarks[0]?.metric ?? 'Evaluation metric'), left: 20, top: 8, textStyle: { fontSize: 24, color: '#191919' } },
     grid: { left: 240, right: 80, top: 70, bottom: 55 },
     xAxis: { type: 'value', axisLine: { lineStyle: { color: '#C2C2C2' } }, splitLine: { lineStyle: { color: '#E7E7E7' } }, axisLabel: { color: '#666666', fontSize: 22 } },
     yAxis: { type: 'category', data: categories, axisLine: { lineStyle: { color: '#C2C2C2' } }, axisLabel: { color: '#191919', fontSize: 24, width: 215, overflow: 'break' } },
@@ -294,8 +295,8 @@ function renderComparison(slide, ShapeType, model, vertical, chartBuffer) {
   const noteW = vertical ? 6.6 : 3.2;
   const noteH = vertical ? 2.4 : 4.25;
   addBox(slide, ShapeType, noteX, noteY, noteW, noteH, COLORS.softViolet, true, 'DDD4FF');
-  addText(slide, chartBuffer ? '读图提示' : '数据边界', { x: noteX + 0.22, y: noteY + 0.24, w: noteW - 0.44, h: 0.28 }, { fontSize: 12, bold: true, color: COLORS.violet });
-  addText(slide, chartBuffer ? '图表仅使用报告中带来源、可比较的 benchmark。模型版本和测试条件请结合原始来源阅读。' : '报告未提供可比较的真实 benchmark；本页不生成假数字，保留未知态。', { x: noteX + 0.22, y: noteY + 0.75, w: noteW - 0.44, h: noteH - 0.96 }, { fontSize: 13, breakLine: true, valign: 'top' });
+  addText(slide, chartBuffer ? 'Chart notes' : 'Data boundaries', { x: noteX + 0.22, y: noteY + 0.24, w: noteW - 0.44, h: 0.28 }, { fontSize: 12, bold: true, color: COLORS.violet });
+  addText(slide, chartBuffer ? 'Charts use only cited, comparable benchmarks from the report. Consult original sources for model versions and test conditions.' : 'The report has no comparable observed benchmarks. This page retains unknown values rather than inventing numbers.', { x: noteX + 0.22, y: noteY + 0.75, w: noteW - 0.44, h: noteH - 0.96 }, { fontSize: 13, breakLine: true, valign: 'top' });
 }
 
 function renderCoreNumber(slide, ShapeType, model, vertical) {
@@ -308,14 +309,14 @@ function renderCoreNumber(slide, ShapeType, model, vertical) {
   if (unit) addText(slide, unit, { x: box.x + 0.38, y: box.y + box.h - 0.72, w: box.w - 0.76, h: 0.3 }, { fontSize: 15, color: 'BBD5F6' });
   const right = vertical ? { x: 0.45, y: 5.48, w: 6.6, h: 3.5 } : { x: 6.1, y: 1.98, w: 6.55, h: 3.6 };
   addBox(slide, ShapeType, right.x, right.y, right.w, right.h, COLORS.softBlue, true, 'C9DDF7');
-  addText(slide, '解读', { x: right.x + 0.28, y: right.y + 0.25, w: 1, h: 0.25 }, { fontSize: 12, bold: true, color: COLORS.blue });
+  addText(slide, 'Interpretation', { x: right.x + 0.28, y: right.y + 0.25, w: 1, h: 0.25 }, { fontSize: 12, bold: true, color: COLORS.blue });
   addBullets(slide, model.bullets, { x: right.x + 0.28, y: right.y + 0.72, w: right.w - 0.56, h: right.h - 0.92 }, { fontSize: vertical ? 14 : 14 });
 }
 
 function renderTechnical(slide, ShapeType, model, vertical) {
   addTitle(slide, model.headline, vertical);
   const items = Array.isArray(model.data.visual.steps) ? model.data.visual.steps : model.bullets;
-  const steps = items.length ? items : ['技术细节未提供'];
+  const steps = items.length ? items : ['Technical details not provided'];
   const gap = 0.22;
   const cardW = vertical ? 6.6 : (12.0 - gap * 2) / 3;
   const cardH = vertical ? 1.35 : 3.75;
@@ -334,13 +335,13 @@ function renderTimeline(slide, ShapeType, model, vertical) {
   addTitle(slide, model.headline, vertical);
   const entries = model.data.timeline;
   if (!entries.length) {
-    addUnknown(slide, ShapeType, vertical ? { x: 0.45, y: 2.05, w: 6.6, h: 5.5 } : { x: 0.65, y: 2.0, w: 12.0, h: 4.2 }, '未知态 · 报告未提供时间线');
+    addUnknown(slide, ShapeType, vertical ? { x: 0.45, y: 2.05, w: 6.6, h: 5.5 } : { x: 0.65, y: 2.0, w: 12.0, h: 4.2 }, 'Unknown · No timeline in the report');
     return;
   }
   const shown = entries.slice(0, vertical ? 7 : 6);
   shown.forEach((entry, index) => {
-    const label = entry.date || entry.time || entry.timestamp || `节点 ${index + 1}`;
-    const text = entry.text || entry.title || entry.description || '未提供节点描述';
+    const label = entry.date || entry.time || entry.timestamp || `Step ${index + 1}`;
+    const text = entry.text || entry.title || entry.description || 'No step description provided';
     if (vertical) {
       const y = 2.0 + index * 1.18;
       addLine(slide, ShapeType, 0.85, y + 0.28, 0, 0.78, COLORS.blue, 1.4);
@@ -361,7 +362,7 @@ function renderPricing(slide, ShapeType, model, vertical) {
   addTitle(slide, model.headline, vertical);
   const plans = Array.isArray(model.data.visual.plans) ? model.data.visual.plans : (Array.isArray(model.data.visual.pricing) ? model.data.visual.pricing : []);
   if (!plans.length) {
-    addUnknown(slide, ShapeType, vertical ? { x: 0.45, y: 2.05, w: 6.6, h: 5.4 } : { x: 0.65, y: 2.0, w: 12.0, h: 4.2 }, '未知态 · 报告未提供定价数据');
+    addUnknown(slide, ShapeType, vertical ? { x: 0.45, y: 2.05, w: 6.6, h: 5.4 } : { x: 0.65, y: 2.0, w: 12.0, h: 4.2 }, 'Unknown · No pricing data in the report');
     return;
   }
   const cols = Math.min(plans.length, vertical ? 2 : 4);
@@ -369,12 +370,12 @@ function renderPricing(slide, ShapeType, model, vertical) {
   plans.slice(0, cols).forEach((plan, index) => {
     const x = vertical ? 0.45 + (index % 2) * 3.4 : 0.65 + index * (cardW + 0.24);
     const y = vertical ? 2.1 + Math.floor(index / 2) * 2.95 : 2.0;
-    const name = plan.name || plan.title || `方案 ${index + 1}`;
-    const price = plan.price ?? plan.amount ?? '未提供';
+    const name = plan.name || plan.title || `Plan ${index + 1}`;
+    const price = plan.price ?? plan.amount ?? 'Not provided';
     addBox(slide, ShapeType, x, y, cardW, 2.35, index === 0 ? COLORS.softBlue : COLORS.paper, true, index === 0 ? 'C9DDF7' : COLORS.line);
     addText(slide, truncateForSlide(name, 32).text, { x: x + 0.2, y: y + 0.2, w: cardW - 0.4, h: 0.35 }, { fontSize: 15, bold: true, color: COLORS.navy });
     addText(slide, String(price), { x: x + 0.2, y: y + 0.72, w: cardW - 0.4, h: 0.52 }, { fontSize: 25, bold: true, color: index === 0 ? COLORS.blue : COLORS.ink });
-    const detail = Array.isArray(plan.features) ? plan.features.join(' · ') : (plan.description || '条件未提供');
+    const detail = Array.isArray(plan.features) ? plan.features.join(' · ') : (plan.description || 'Conditions not provided');
     addText(slide, truncateForSlide(detail, 80).text, { x: x + 0.2, y: y + 1.45, w: cardW - 0.4, h: 0.68 }, { fontSize: 11, breakLine: true, valign: 'top', color: COLORS.muted });
   });
 }
@@ -383,7 +384,7 @@ function renderDemo(slide, ShapeType, model, vertical) {
   addTitle(slide, model.headline, vertical);
   const steps = Array.isArray(model.data.visual.steps) ? model.data.visual.steps : model.bullets;
   if (!steps.length) {
-    addUnknown(slide, ShapeType, vertical ? { x: 0.45, y: 2.05, w: 6.6, h: 4.8 } : { x: 0.65, y: 2.0, w: 12.0, h: 4.2 }, '未知态 · 未提供演示步骤');
+    addUnknown(slide, ShapeType, vertical ? { x: 0.45, y: 2.05, w: 6.6, h: 4.8 } : { x: 0.65, y: 2.0, w: 12.0, h: 4.2 }, 'Unknown · No demonstration steps provided');
     return;
   }
   steps.slice(0, 6).forEach((step, index) => {
@@ -399,8 +400,8 @@ function renderDemo(slide, ShapeType, model, vertical) {
 function renderImpact(slide, ShapeType, model, vertical) {
   addTitle(slide, model.headline, vertical);
   const columns = [
-    ['市场影响', model.data.market, COLORS.softOrange, COLORS.orange],
-    ['受众影响', model.data.audience, COLORS.softBlue, COLORS.blue],
+    ['Market impact', model.data.market, COLORS.softOrange, COLORS.orange],
+    ['Audience impact', model.data.audience, COLORS.softBlue, COLORS.blue],
   ];
   columns.forEach(([label, items, fill, tone], index) => {
     const x = vertical ? 0.45 : 0.65 + index * 6.25;
@@ -417,11 +418,11 @@ function renderSummary(slide, ShapeType, model, vertical) {
   addTitle(slide, model.headline, vertical);
   const box = vertical ? { x: 0.45, y: 2.08, w: 6.6, h: 3.0 } : { x: 0.65, y: 2.0, w: 7.2, h: 3.4 };
   addBox(slide, ShapeType, box.x, box.y, box.w, box.h, COLORS.navy, true, COLORS.navy);
-  addText(slide, truncateForSlide(model.narration || '总结待补充', vertical ? 230 : 180).text, { x: box.x + 0.32, y: box.y + 0.36, w: box.w - 0.64, h: box.h - 0.7 }, { fontSize: vertical ? 20 : 21, bold: true, color: COLORS.paper, breakLine: true, valign: 'top' });
+  addText(slide, truncateForSlide(model.narration || 'Summary pending', vertical ? 230 : 180).text, { x: box.x + 0.32, y: box.y + 0.36, w: box.w - 0.64, h: box.h - 0.7 }, { fontSize: vertical ? 20 : 21, bold: true, color: COLORS.paper, breakLine: true, valign: 'top' });
   const side = vertical ? { x: 0.45, y: 5.45, w: 6.6, h: 3.2 } : { x: 8.18, y: 2.0, w: 4.47, h: 3.4 };
   addBox(slide, ShapeType, side.x, side.y, side.w, side.h, COLORS.softAqua, true, 'BDEFE3');
-  addText(slide, '下一步', { x: side.x + 0.25, y: side.y + 0.25, w: side.w - 0.5, h: 0.3 }, { fontSize: 13, bold: true, color: COLORS.aqua });
-  addBullets(slide, model.bullets.length ? model.bullets : ['根据来源与未知态继续核验'], { x: side.x + 0.25, y: side.y + 0.8, w: side.w - 0.5, h: side.h - 1.05 }, { fontSize: 13 });
+  addText(slide, 'Next steps', { x: side.x + 0.25, y: side.y + 0.25, w: side.w - 0.5, h: 0.3 }, { fontSize: 13, bold: true, color: COLORS.aqua });
+  addBullets(slide, model.bullets.length ? model.bullets : ['Continue verification using sources and explicit unknowns'], { x: side.x + 0.25, y: side.y + 0.8, w: side.w - 0.5, h: side.h - 1.05 }, { fontSize: 13 });
 }
 
 function renderScene(slide, ShapeType, model, vertical, chartBuffer) {
@@ -464,7 +465,7 @@ function coverSvg(title, summary, width, height) {
   <text x="${Math.round(width * 0.18)}" y="${Math.round(height * 0.22)}" fill="#9BC8F5" font-family="Noto Sans SC, Inter, sans-serif" font-size="${Math.round(height * 0.035)}" font-weight="700" letter-spacing="3">SIGNALDESK / RESEARCH BRIEF</text>
   <text x="${Math.round(width * 0.18)}" y="${Math.round(height * 0.51)}" fill="#FFFFFF" font-family="Noto Sans SC, Inter, sans-serif" font-size="${Math.round(height * 0.08)}" font-weight="800">${titleSpans}</text>
   <text x="${Math.round(width * 0.18)}" y="${Math.round(height * 0.68)}" fill="#D6E5F6" font-family="Noto Sans SC, Inter, sans-serif" font-size="${Math.round(height * 0.032)}">${summarySpans}</text>
-  <text x="${Math.round(width * 0.18)}" y="${Math.round(height * 0.88)}" fill="#9BC8F5" font-family="Noto Sans SC, Inter, sans-serif" font-size="${Math.round(height * 0.026)}">证据优先 · 未知态不补零 · 内容来源由报告提供</text>
+  <text x="${Math.round(width * 0.18)}" y="${Math.round(height * 0.88)}" fill="#9BC8F5" font-family="Noto Sans SC, Inter, sans-serif" font-size="${Math.round(height * 0.026)}">Evidence first · Unknowns stay unknown · Sources are provided in the report</text>
 </svg>`;
 }
 
@@ -498,11 +499,11 @@ async function createDeck({ input, variant, outDir, vertical, chartBuffer, cover
   pptx.theme = { headFontFace: FONT_CN, bodyFontFace: FONT_CN, lang: 'zh-CN' };
   const ShapeType = PptxGenJS.ShapeType ?? pptx.ShapeType;
   if (coverPath) {
-    // PPT 封面按比例重新排版为可编辑元素，不拉伸横版封面位图。
+    // Reflow slide covers proportionally as editable elements rather than stretching a landscape cover bitmap.
     const cover = pptx.addSlide();
     const coverModel = buildSlideModel({ layout: 'breaking_news', headline: input.plan.title,
       narration: input.report.summary, source_ids: (input.report.sources ?? []).map(s => s.id),
-      bullets: [], duration_seconds: 0 }, input.report, '研究简报');
+      bullets: [], duration_seconds: 0 }, input.report, 'Research brief');
     renderScene(cover, ShapeType, coverModel, vertical, null);
   }
   for (const scene of variant.scenes) {
@@ -524,7 +525,7 @@ function parseArgs(argv) {
     else if (token === '--out') args.out = argv[++i];
     else if (token === '--variant') args.variant = argv[++i];
     else if (token === '--help' || token === '-h') args.help = true;
-    else throw new Error(`未知参数：${token}`);
+    else throw new Error(`Unknown argument: ${token}`);
   }
   return args;
 }
@@ -535,11 +536,11 @@ async function statFile(filePath, kind, mediaType) {
 }
 
 export async function renderBundle(inputPath, outPath, requestedVariant = '90s') {
-  if (!path.isAbsolute(inputPath) || !path.isAbsolute(outPath)) throw new Error('input 和 out 必须使用绝对路径');
+  if (!path.isAbsolute(inputPath) || !path.isAbsolute(outPath)) throw new Error('input and out must use absolute paths');
   const input = validateInput(JSON.parse(await fs.readFile(inputPath, 'utf8')));
   const variant = selectVariant(input.plan, requestedVariant);
   const outDir = path.resolve(outPath);
-  if (outDir === path.parse(outDir).root) throw new Error('禁止将输出目录设为文件系统根目录');
+  if (outDir === path.parse(outDir).root) throw new Error('The filesystem root must not be used as the output directory');
   await fs.mkdir(resolveOutputFile(outDir, 'presentation'), { recursive: true });
   await fs.mkdir(resolveOutputFile(outDir, 'assets'), { recursive: true });
   const coverPath = await writeCover(input, outDir);
@@ -563,10 +564,10 @@ export async function renderBundle(inputPath, outPath, requestedVariant = '90s')
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
-    process.stderr.write('用法：node renderer/render.mjs --input /绝对路径/input.json --out /绝对路径/outputdir [--variant 90s]\n');
+    process.stderr.write('Usage: node renderer/render.mjs --input /absolute/input.json --out /absolute/outputdir [--variant 90s]\n');
     return;
   }
-  if (!args.input || !args.out) throw new Error('必须提供 --input 和 --out');
+  if (!args.input || !args.out) throw new Error('--input and --out are required');
   const result = await renderBundle(args.input, args.out, args.variant);
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
@@ -574,7 +575,7 @@ async function main() {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   main().catch((error) => {
-    process.stderr.write(`渲染失败：${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`Render failed: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });
 }

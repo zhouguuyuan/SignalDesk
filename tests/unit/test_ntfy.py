@@ -1,4 +1,4 @@
-"""通知只展示链接；不授予任何制作权限，也不把提交回执称为已读。"""
+"""Notifications show links only, grant no production permissions, and never label submission receipts as reads."""
 
 from types import SimpleNamespace
 import json
@@ -17,7 +17,7 @@ def config(**kw):
 
 
 def event():
-    return {"id": "fixed-event", "title": "固定测试事件，非真实新闻", "summary": "仅测试",
+    return {"id": "fixed-event", "title": "Synthetic test event, not real news", "summary": "For tests only",
             "score": 91, "score_coverage": .75, "factors": {}, "first_seen_at": "2026-11-27T00:00:00Z"}
 
 
@@ -26,7 +26,7 @@ def test_actions_only_view_and_unknown_is_not_zero():
     assert endpoint == "https://push.example.org/"
     assert payload["topic"] == "team" and len(payload["actions"]) == 3
     assert all(a["action"] == "view" for a in payload["actions"])
-    assert "未知" in payload["message"] and "v2" in payload["message"]
+    assert "Unknown" in payload["message"] and "v2" in payload["message"]
     assert "fixture-token" not in json.dumps(payload)
     assert payload["click"].endswith("/events/fixed-event")
 
@@ -64,5 +64,5 @@ async def test_mismatched_receipt_is_not_success(monkeypatch):
     client = httpx.AsyncClient
     monkeypatch.setattr(ntfy.httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(
         lambda request: httpx.Response(200, json={"id": "bad", "topic": "another-topic"}))))
-    with pytest.raises(ValueError, match="回执"):
+    with pytest.raises(ValueError, match="receipt"):
         await ntfy.notify(event(), [], 1)

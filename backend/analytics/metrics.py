@@ -1,4 +1,4 @@
-"""基于真实发布和指标记录的描述统计；缺失值不当作零。"""
+"""Descriptive statistics from actual publication and metric records; missing values are never treated as zero."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _group(rows: list[dict], key: str) -> dict[str, dict]:
 
 
 def summarize(publications: list[dict], metrics: list[dict]) -> dict:
-    """按已记录窗口统计，metrics 中缺失字段完全不进入该字段分母。"""
+    """Aggregate recorded windows, excluding missing metric fields from their respective denominators."""
     publication_map = {str(item.get("id")): item for item in publications if item.get("id") is not None}
     rows: list[dict] = []
     unmatched = 0
@@ -133,10 +133,10 @@ def summarize(publications: list[dict], metrics: list[dict]) -> dict:
         "production_minutes": _summary(all_production),
         "calibration": {
             "status": "suggestion_only",
-            "message": "校准建议需要人工确认，不会自动训练或修改评分模型",
+            "message": "Calibration suggestions require human approval and do not automatically train or modify the scoring model",
         },
     }
-    # 仅输出有足够观测的描述性提示，不把相关性当成因果结论。
+    # Provide descriptive suggestions only with sufficient observations; do not present correlation as causation.
     observed_views = [
         row
         for row in rows
@@ -144,7 +144,7 @@ def summarize(publications: list[dict], metrics: list[dict]) -> dict:
         and isinstance(row.get("production_minutes"), (int, float))
     ]
     if len(observed_views) >= 2:
-        result["recommendations"] = ["可按制作工时分组复核 views 的描述差异；样本不代表因果关系。"]
+        result["recommendations"] = ["Review descriptive differences in views grouped by production hours; these samples do not establish causation."]
     else:
-        result["recommendations"] = ["当前有制作工时和 views 的配对记录不足，暂不提供趋势建议。"]
+        result["recommendations"] = ["There are too few paired records of production hours and views to offer trend suggestions."]
     return result

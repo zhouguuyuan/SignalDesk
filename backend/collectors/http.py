@@ -1,4 +1,4 @@
-"""面向公开来源的安全 HTTP 客户端。"""
+"""Secure HTTP client for public sources."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ import httpx
 
 
 class UnsafeUrl(ValueError):
-    """URL 不是允许访问的公开地址。"""
+    """The URL is not an allowed public endpoint."""
 
 
 class HttpFetchError(RuntimeError):
-    """来源请求失败，调用方不得把它当作空成功。"""
+    """The source request failed; callers must not treat it as an empty successful result."""
 
     def __init__(self, message: str, retryable: bool = False, status_code: int | None = None) -> None:
         super().__init__(message)
@@ -38,7 +38,7 @@ class HttpResponse:
 
 
 class PublicHttpClient:
-    """仅访问逐跳校验过的公网地址，并支持测试注入 MockTransport。"""
+    """Access only public endpoints validated at every hop, with injectable MockTransport for tests."""
 
     def __init__(
         self,
@@ -78,11 +78,11 @@ class PublicHttpClient:
     @staticmethod
     def _check_scheme(parts, *, allow_http: bool, allow_private_host: bool = False) -> None:
         if parts.scheme not in ({"https", "http"} if allow_http else {"https"}):
-            raise UnsafeUrl("仅允许 HTTPS（来源明确声明时才允许 HTTP）")
+            raise UnsafeUrl("Only HTTPS is allowed (HTTP requires an explicit source declaration)")
         if not parts.hostname or parts.username or parts.password:
-            raise UnsafeUrl("URL 必须包含主机且不得包含用户凭据")
+            raise UnsafeUrl("URLs must include a host and must not contain user credentials")
         if parts.port not in (None, 80, 443) and not allow_private_host:
-            raise UnsafeUrl("不允许非标准公网端口")
+            raise UnsafeUrl("Nonstandard public ports are not allowed")
 
     @classmethod
     def validate_url(
@@ -95,26 +95,26 @@ class PublicHttpClient:
         injected_transport: bool = False,
         allow_private_host: bool = False,
     ) -> str:
-        """验证单个 URL；重定向会再次调用本方法。"""
+        """Validate one URL; redirects invoke this method again."""
         if not isinstance(url, str) or len(url) > 4096:
-            raise UnsafeUrl("URL 无效或过长")
+            raise UnsafeUrl("Invalid or excessively long URL")
         parts = urlsplit(url)
         cls._check_scheme(parts, allow_http=allow_http, allow_private_host=allow_private_host)
         host = (parts.hostname or "").rstrip(".").lower()
         allowed = {h.rstrip(".").lower() for h in (allowed_hosts or ())}
         if allowed and host not in allowed:
-            raise UnsafeUrl("地址不在来源允许的主机范围内")
+            raise UnsafeUrl("The address is outside the allowed source hosts")
         try:
             direct_ip = ipaddress.ip_address(host)
         except ValueError:
             direct_ip = None
         if direct_ip is not None:
             if not cls._is_public_ip(direct_ip) and not allow_private_host:
-                raise UnsafeUrl("拒绝访问私有或特殊 IP")
+                raise UnsafeUrl("Access to private or special-use IP addresses is denied")
         elif (
             host in {"localhost", "localhost.localdomain"} or host.endswith(".local")
         ) and not allow_private_host:
-            raise UnsafeUrl("拒绝访问本地主机")
+            raise UnsafeUrl("Access to local hosts is denied")
         elif resolve and not injected_transport and not allow_private_host:
             try:
                 addresses = {
@@ -124,9 +124,9 @@ class PublicHttpClient:
                     )
                 }
             except (OSError, ValueError) as exc:
-                raise UnsafeUrl("来源主机无法安全解析") from exc
+                raise UnsafeUrl("Cannot safely resolve the source host") from exc
             if not addresses or any(not cls._is_public_ip(address) for address in addresses):
-                raise UnsafeUrl("来源主机解析到私有或特殊 IP")
+                raise UnsafeUrl("The source host resolves to a private or special-use IP address")
         return url
 
     @staticmethod
@@ -149,9 +149,9 @@ class PublicHttpClient:
         headers: dict[str, str] | None = None,
         allow_private_host: bool = False,
     ) -> HttpResponse:
-        """执行有限重试和逐跳重定向校验。"""
+        """Apply bounded retries and validate each redirect hop."""
         if self._client is None:
-            raise RuntimeError("客户端必须在 async with 中使用")
+            raise RuntimeError("The client must be used within async with")
         current = self.validate_url(
             url,
             allow_http=allow_http,
@@ -169,20 +169,20 @@ class PublicHttpClient:
                                 await asyncio.sleep(min(2**attempt, 4))
                                 continue
                             raise HttpFetchError(
-                                f"来源返回 HTTP {response.status_code}",
+                                f"Source returned HTTP {response.status_code}",
                                 retryable=True,
                                 status_code=response.status_code,
                             )
                         if response.status_code >= 400:
                             raise HttpFetchError(
-                                f"来源返回 HTTP {response.status_code}", status_code=response.status_code
+                                f"Source returned HTTP {response.status_code}", status_code=response.status_code
                             )
                         if response.status_code in {301, 302, 303, 307, 308}:
                             location = response.headers.get("location")
                             if not location:
-                                raise HttpFetchError("来源重定向缺少 Location")
+                                raise HttpFetchError("Source redirect is missing Location")
                             if hop >= self.max_redirects:
-                                raise HttpFetchError("来源重定向超过限制")
+                                raise HttpFetchError("Source redirects exceed the limit")
                             try:
                                 current = self.validate_url(
                                     urljoin(current, location),
@@ -192,14 +192,14 @@ class PublicHttpClient:
                                     allow_private_host=allow_private_host,
                                 )
                             except UnsafeUrl as exc:
-                                raise HttpFetchError("来源重定向地址不安全") from exc
+                                raise HttpFetchError("Unsafe source redirect URL") from exc
                             break
                         chunks = []
                         size = 0
                         async for chunk in response.aiter_bytes():
                             size += len(chunk)
                             if size > self.max_bytes:
-                                raise HttpFetchError("来源响应超过大小限制")
+                                raise HttpFetchError("Source response exceeds the size limit")
                             chunks.append(chunk)
                         return HttpResponse(current, response.status_code, response.headers, b"".join(chunks))
                 except (httpx.HTTPError, OSError) as exc:
@@ -207,11 +207,11 @@ class PublicHttpClient:
                     if attempt < self.retries:
                         await asyncio.sleep(min(2**attempt, 4))
                         continue
-                    raise HttpFetchError("来源网络请求失败", retryable=True) from exc
+                    raise HttpFetchError("Source network request failed", retryable=True) from exc
             else:
                 if last_error:
-                    raise HttpFetchError("来源网络请求失败", retryable=True) from last_error
-                raise HttpFetchError("来源请求未返回")
+                    raise HttpFetchError("Source network request failed", retryable=True) from last_error
+                raise HttpFetchError("Source request did not return")
             if response.headers.get("location"):
                 continue
-        raise HttpFetchError("来源重定向失败")
+        raise HttpFetchError("Source redirect failed")

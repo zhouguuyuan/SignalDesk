@@ -1,4 +1,4 @@
-"""AI 选题准入：编辑规则分级，不将关键词命中冒充传播热度。"""
+"""AI story eligibility uses editorial tiers, never keyword matches presented as measured popularity."""
 from __future__ import annotations
 
 import html
@@ -8,7 +8,7 @@ from typing import Any
 from backend.pipeline.topics import active_topic, effective_minimum_importance, match_topic, topic_version
 from backend.scoring.ranker import load_scoring_config
 
-# 限定完整英文词，避免 AI 命中 said/paid；中文使用具体技术短语。
+# Use complete English words so AI does not match said/paid; retain specific multilingual input phrases.
 _AI = r"(?:人工智能|大模型|语言模型|推理模型|多模态|生成式|机器学习|神经网络|智能体|模型权重|(?<![A-Za-z])AI(?![A-Za-z])|\b(?:LLMs?|artificial intelligence|machine learning|neural networks?|generative|reasoning model|foundation model|language model|multimodal|agents?)\b)"
 _MODEL_NAME = r"(?:(?<![A-Za-z0-9])(?:GPT|Claude|Gemini|Llama|Qwen|DeepSeek|Grok|Mistral|Kimi)[- .]?[0-9][A-Za-z0-9.-]*(?![A-Za-z0-9]))"
 _RELEASE = r"(?:正式发布|发布|推出|开源|开放权重|上线|问世|\b(?:introducing|introduces?|launch(?:es|ed)?|releases?|released|unveils?|announces?|available|open[- ]weights?)\b)"
@@ -29,7 +29,7 @@ def _has(pattern: str, text: str) -> bool:
 
 
 def _lead(content: str) -> str:
-    """只取正文导语；推荐区、导航与后续评论不能为无关标题制造 AI 证据。"""
+    """Use only the article lead; recommendations, navigation, and later comments cannot supply AI evidence for an unrelated headline."""
     text = re.sub(r"<[^>]+>", " ", content or "")
     text = html.unescape(text)
     text = re.split(r"相关推荐|相关阅读|推荐阅读|延伸阅读|related (?:stories|articles)|read also", text, flags=re.I)[0]
@@ -41,18 +41,18 @@ def _explicit_filter_reason(title: str, lead: str, profile) -> str | None:
     text = re.sub(r"\s+", " ", f"{title}\n{lead}").casefold()
     excluded = [term.casefold() for term in profile.exclude]
     if (hit := next((term for term in excluded if term and term in text), None)):
-        return f"命中排除词：{hit}"
+        return f"Matched excluded term: {hit}"
     included = [term.casefold() for term in profile.include]
     if included and not any(term in text for term in included if term):
-        return "未命中配置的包含词"
+        return "No configured inclusion term matched"
     return None
 
 
 def assess_selection(title: str, content: str = "", *, config: dict | None = None) -> dict[str, Any]:
-    """同一纯函数用于新采集、历史重评与发送前复核；不联网。
+    """The same pure function handles new collection, historical reassessment, and pre-notification checks without network access.
 
-    ``ai_major`` 沿用既有编辑规则；``keywords`` 只做 include/exclude
-    的确定性主题路由，不凭关键词伪造重大性、质量或传播热度。
+    ``ai_major`` retains the established editorial rules; ``keywords`` performs only deterministic
+    topic routing with include/exclude terms, without fabricating significance, quality, or popularity from keywords.
     """
     policy = (config or load_scoring_config())["selection"]
     minimum_importance = effective_minimum_importance(policy["min_importance"])
@@ -62,10 +62,10 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
         admitted = bool(matched["matched"])
         if profile.categories and "topic_match" not in profile.categories:
             admitted = False
-            matched = {"reason": "类别配置未包含 topic_match"}
+            matched = {"reason": "Category configuration does not include topic_match"}
         reason = matched["reason"]
         if admitted:
-            reason += "；非 AI profile 不推断重大性/质量"
+            reason += "; non-AI profiles do not infer significance or quality"
         return {
             "version": policy["version"],
             "topic_id": profile.id,
@@ -85,7 +85,7 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
     lead = _lead(content)
     text = f"{title}\n{lead}"
     filter_reason = _explicit_filter_reason(title, lead, profile)
-    # 标题主体不明确时，只允许导语明确解释标题的具体模型发布，不能整篇扫词。
+    # When the headline subject is unclear, require the lead to explain a specific model release; do not scan the entire article for keywords.
     title_ai = _has(rf"{_AI}|{_MODEL_NAME}", title)
     lead_explains_model = _has(_RELEASE, title) and _has(_MODEL, lead[:240])
     topic = title_ai or (lead_explains_model and not _has(_NON_AI_HEADLINE, title))
@@ -99,26 +99,26 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
         "ai_relevant": bool(topic),
         "recommended": False,
         "category": "other", "importance": None, "eligible": False,
-        "official_major": False, "reason": "标题/导语缺少 AI 核心主题证据",
+        "official_major": False, "reason": "The headline and lead lack evidence of a core AI topic",
     }
     if filter_reason:
         result.update(topic_admitted=False, ai_relevant=False, reason=filter_reason)
         return result
     if not topic:
         return result
-    result.update(importance=30, reason="AI 相关，但缺少实质重大事件证据")
+    result.update(importance=30, reason="AI-related, but lacks evidence of a substantive major event")
     if _has(_RUMOR, title):
-        result["reason"] = "传闻/未确认发布，不进入重大事件推荐"
+        result["reason"] = "Rumor or unconfirmed release; excluded from major-event recommendations"
         return result
     if _has(_LOW_VALUE, title) or _has(_MINOR, title):
-        result["reason"] = "日常小更新、教程、营销或娱乐内容"
+        result["reason"] = "Routine minor update, tutorial, marketing, or entertainment content"
         return result
 
-    # 每条发布证据必须在标题或同一导语句中，避免拼接无关词生成“重大事件”。
+    # Each release claim must be evidenced in the headline or a single lead sentence; do not combine unrelated terms into a major event.
     sentences = [title, *re.split(r"[。！？\n]|(?<=[.!?])\s+", lead)]
     model_release = any(_has(_RELEASE, s) and _has(_MODEL, s) for s in sentences)
     if _has(r"插件|客户端|主题皮肤|\b(?:extensions?|plugins?|wrappers?|clients?|SDK)\b", title):
-        # 借模型名字发布的包装层，不等于模型本身发布。
+        # A wrapper released under a model name is not a release of the model itself.
         model_release = False
     major_upgrade = (
         _has(r"重大升级|能力跃升|\bmajor upgrade\b", title)
@@ -134,16 +134,16 @@ def assess_selection(title: str, content: str = "", *, config: dict | None = Non
     )
     if model_release or major_upgrade:
         result.update(category="model_release" if model_release else "major_capability", importance=95,
-                      official_major=True, reason="明确模型发布/重大能力升级，具备 AI 主体与实质事件证据")
+                      official_major=True, reason="Explicit model release or major capability upgrade with evidence of an AI subject and a substantive event")
     elif breakthrough:
-        result.update(category="research_breakthrough", importance=85, reason="AI 技术突破并提供论文/评测等证据")
+        result.update(category="research_breakthrough", importance=85, reason="AI technical breakthrough supported by evidence such as a paper or benchmark")
     elif industry:
-        result.update(category="major_industry", importance=85, reason="AI 核心行业事件，具有明确规模/影响证据")
+        result.update(category="major_industry", importance=85, reason="Core AI industry event with explicit evidence of scale or impact")
     elif product:
-        result.update(category="major_product", importance=85, reason="具有明确新能力的 AI 产品/API 发布")
+        result.update(category="major_product", importance=85, reason="AI product or API release with clearly identified new capabilities")
     if profile.categories and result["category"] not in profile.categories:
         result.update(topic_admitted=False, recommended=False, eligible=False,
-                      reason=f"类别 {result['category']} 未包含在当前主题类别中")
+                      reason=f"Category {result['category']} is not included in the active topic categories")
         return result
     result["eligible"] = bool(result["importance"] >= minimum_importance)
     result["recommended"] = result["eligible"]

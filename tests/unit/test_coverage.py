@@ -1,4 +1,4 @@
-"""监控覆盖与热度校准不把未观测等同于零。"""
+"""Coverage monitoring and trend calibration never equate unobserved values with zero."""
 from backend.events.service import _sample_heat
 
 

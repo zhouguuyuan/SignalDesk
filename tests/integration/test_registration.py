@@ -1,4 +1,4 @@
-"""PostgreSQL 隔离下验证注册码注册、账号会话和权限边界；不读取真实凭据、不联网。"""
+"""Verify invitation registration, account sessions, and permission boundaries in isolated PostgreSQL; no real credentials or network access."""
 
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -22,7 +22,7 @@ PASSWORDS = ("fixture-member-password-a", "fixture-member-password-b", "fixture-
 
 @pytest.fixture
 def account_config(postgres, monkeypatch):
-    """只把隔离数据库地址带入真实 Settings，其余配置均为 fixture 值。"""
+    """Pass only the isolated database URL to real Settings; all other configuration values are fixtures."""
     database_url = get_settings().database_url
     config = Settings(
         _env_file=None,
@@ -63,7 +63,7 @@ def _event_with_tag():
     with db_session() as session:
         seed_tags(session)
         tag = session.scalar(select(Tag).where(Tag.slug == "model-release"))
-        event = Event(title="OpenAI releases a fixture model", summary="仅用于集成测试", score=90)
+        event = Event(title="OpenAI releases a fixture model", summary="For integration tests only", score=90)
         session.add(event)
         session.flush()
         set_event_tags(session, event.id, [tag.id])
@@ -82,7 +82,7 @@ def test_three_accounts_have_independent_sessions_feedback_and_tag_learning(acco
         assert body["user"]["role"] == "editor"
         registrations.append((client, username, password, body))
 
-    # 注销后用新的真实账号登录，确保用户、CSRF 和会话 Cookie 都不是共享密钥模式的常量。
+    # Sign in with the newly created account after logout to ensure user, CSRF, and session cookies are not shared-key constants.
     clients = []
     identities = []
     for client, username, password, _ in registrations:
@@ -97,7 +97,7 @@ def test_three_accounts_have_independent_sessions_feedback_and_tag_learning(acco
     for client in clients:
         response = client.put(f"/api/events/{event_id}/feedback", json={"value": 1})
         assert response.status_code == 200, response.text
-    # 同一用户重复投票不增加票数；改票和撤销票都会更新同一条唯一记录。
+    # Repeated votes by one user never add votes; changing or withdrawing a vote updates the same unique record.
     assert clients[0].put(f"/api/events/{event_id}/feedback", json={"value": 1}).json()["feedback"] == {
         "likes": 3,
         "dislikes": 0,
@@ -108,7 +108,7 @@ def test_three_accounts_have_independent_sessions_feedback_and_tag_learning(acco
     }
     assert clients[1].put(f"/api/events/{event_id}/feedback", json={"value": 0}).status_code == 200
 
-    # 同一用户的第二会话仍只对应一票，不能绕过 (user_id,event_id) 唯一约束。
+    # A second session for the same user still has one vote and cannot bypass the (user_id,event_id) unique constraint.
     second_session = TestClient(app)
     login = second_session.post("/api/auth/login", json={"username": "fixture-member-2", "password": PASSWORDS[2]})
     assert login.status_code == 200, login.text
@@ -133,10 +133,10 @@ def test_editor_csrf_and_tag_admin_permissions(account_config):
     with db_session() as session:
         seed_tags(session)
         tag_count = session.scalar(select(func.count()).select_from(Tag))
-    # 注册账号始终是 editor，不能伪造管理员标签管理权限。
+    # Registered accounts are always editors and cannot forge administrator tag-management privileges.
     assert client.post(
         "/api/tags",
-        json={"slug": "forbidden-tag", "name": "禁止", "aliases": []},
+        json={"slug": "forbidden-tag", "name": "Forbidden", "aliases": []},
     ).status_code == 403
     client.headers.pop("X-CSRF-Token")
     with db_session() as session:
@@ -195,6 +195,7 @@ def test_duplicate_and_concurrent_same_username_create_at_most_one_account(accou
 
 
 def test_registration_accepts_utf8_invitation_and_password(account_config):
+    # Preserve Unicode invitation/password coverage; these are synthetic values, never real credentials.
     invitation = "邀请注册码-仅用于夹具"
     password = "成员新密码-中文安全123"
     account_config.registration_key_hash = auth.passwords.hash(invitation)
@@ -212,7 +213,7 @@ def test_registration_origin_disabled_missing_hash_and_shared_mode(account_confi
     assert client.get("/api/auth/options").json() == {"login_mode": "account", "registration_enabled": True}
     missing_key = client.post("/api/auth/register", json={"username": "fixture-missing", "password": PASSWORDS[0]})
     assert missing_key.status_code == 422 and "set-cookie" not in missing_key.headers
-    # Origin 必须作为 HTTP header 发送，而不是注册 JSON 字段。
+    # Send Origin as an HTTP header, not a registration JSON field.
     response = client.post(
         "/api/auth/register",
         json={"username": "fixture-origin", "password": PASSWORDS[0], "registration_key": REGISTRATION_KEY},
@@ -221,7 +222,7 @@ def test_registration_origin_disabled_missing_hash_and_shared_mode(account_confi
     assert response.status_code == 403, response.text
     account_config.registration_enabled = False
     assert _register(client, "fixture-disabled", PASSWORDS[0]).status_code == 404
-    # 账号模式下即使关闭注册，也不能退回旧的共享密钥入口。
+    # Account mode must not fall back to the old shared-key entry even when registration is closed.
     assert client.post("/api/auth/key", json={"key": REGISTRATION_KEY}).status_code == 404
 
     account_config.registration_enabled = True

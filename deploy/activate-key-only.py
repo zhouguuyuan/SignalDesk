@@ -1,4 +1,4 @@
-"""仅密钥部署收尾；受限配置只在主机内处理，不打印凭据。"""
+"""Finalize key-only deployment; process restricted configuration only on the host without printing credentials."""
 import grp
 import os
 from pathlib import Path
@@ -18,35 +18,35 @@ _HOST = re.compile(r"(?=.{1,253}\Z)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9
 def run(*args):
     result = subprocess.run(args, capture_output=True, text=True)
     if result.returncode:
-        raise RuntimeError(f"{Path(args[0]).name} 返回 {result.returncode}")
+        raise RuntimeError(f"{Path(args[0]).name} returned {result.returncode}")
     return result.stdout
 
 
 def ntfy_host():
     value = os.environ.get('SIGNALDESK_NTFY_HOST', '')
     if not _HOST.fullmatch(value):
-        raise RuntimeError('须通过 SIGNALDESK_NTFY_HOST 提供不含协议或路径的通知站点主机名')
+        raise RuntimeError('Provide a notification hostname without a scheme or path through SIGNALDESK_NTFY_HOST')
     return value
 
 
 def render_ntfy(path, host):
     text = path.read_text().replace('{$SIGNALDESK_NTFY_HOST}', host)
     if '{$SIGNALDESK_' in text:
-        raise RuntimeError('通知站点模板仍含未替换环境变量')
+        raise RuntimeError('Notification site template contains unresolved environment variables')
     return text
 
 
 def main():
     if os.geteuid() != 0:
-        raise RuntimeError('须以 root 执行')
+        raise RuntimeError('Run as root')
     host = ntfy_host()
     release = Path('/opt/ami/current').resolve()
-    # 当前源码的 web 已是仅密钥界面；web-key 仅用于历史版本迁移。
+    # The current web source already uses key-only access; web-key is only for historical-version migration.
     legacy_web = release / 'web-key'
     if not (release / 'web/server.js').is_file():
-        raise RuntimeError('缺少已构建的 web/server.js，停止，不修改配置')
+        raise RuntimeError('Built web/server.js is missing; stop without modifying configuration')
     if legacy_web.exists() and (not (legacy_web / 'server.js').is_file() or (release / 'web-before-key').exists()):
-        raise RuntimeError('旧前端迁移目录状态不符，停止，不覆盖')
+        raise RuntimeError('Unexpected legacy frontend migration-directory state; stop without overwriting it')
     backup = Path('/root/ami-backups') / release.name / 'key-only'
     backup.mkdir(mode=0o700)
     env_path = Path('/etc/ami/ami.env')
@@ -62,7 +62,7 @@ def main():
     assert not config['enable-signup']
     token = run('/opt/ami/runtime/bin/ntfy', 'token', 'generate').strip()
     assert re.fullmatch(r'tk_[A-Za-z0-9]{20,64}', token)
-    config['auth-tokens'].append(f'owner:{token}:网页只读代理')
+    config['auth-tokens'].append(f'owner:{token}:Read-only web proxy')
     config['enable-login'] = False
     reader = Path('/etc/caddy/ami-ntfy-reader.conf')
     assert not reader.exists()
@@ -71,7 +71,7 @@ def main():
         output.write(f'header_up Authorization "Bearer {token}"\n')
     os.chown(reader, 0, grp.getgrnam('caddy').gr_gid)
     os.chmod(reader, 0o640)
-    # 保留原文件权限；内容只有哈希和独立程序令牌，没有团队密钥明文。
+    # Preserve file permissions; content contains hashes and independent program tokens, never a plaintext team key.
     ntfy_path.write_text(yaml.safe_dump(config, allow_unicode=True))
     with env_path.open('a') as output:
         output.write('\nSIGNALDESK_SHARED_KEY_ONLY=true\nSIGNALDESK_SHARED_KEY_USERNAME=owner\n')
@@ -84,7 +84,7 @@ def main():
             break
         except Exception:
             if time.monotonic() >= deadline:
-                raise RuntimeError('AMI API 未在 45 秒内恢复健康') from None
+                raise RuntimeError('SignalDesk API did not become healthy within 45 seconds') from None
             time.sleep(1)
     site_path.write_text(render_ntfy(release / 'deploy/ntfy.caddy', host))
     run('/usr/bin/caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile')
@@ -94,12 +94,12 @@ def main():
         (release / 'web').rename(release / 'web-before-key')
         legacy_web.rename(release / 'web')
         run('systemctl', 'start', 'ami-frontend')
-    print('仅密钥 API、ntfy 私有代理及新前端已部署；公共主站未重启。')
+    print('Key-only API, private ntfy proxy, and new frontend deployed; the public site was not restarted.')
 
 
 if __name__ == '__main__':
     try:
         main()
     except Exception as error:
-        print(f'仅密钥部署未完成：{type(error).__name__}；保留现场与备份，禁止整套盲重跑。', file=sys.stderr)
+        print(f'Key-only deployment incomplete: {type(error).__name__}. Preserve current state and backups; do not blindly replay the entire deployment.', file=sys.stderr)
         raise SystemExit(1) from None

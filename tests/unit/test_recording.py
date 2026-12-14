@@ -1,4 +1,4 @@
-"""录制版本关联的确定性测试；不代替真实 ASR 或 PostgreSQL 验收。"""
+"""Deterministic recording-version association tests; not a substitute for real ASR or PostgreSQL acceptance."""
 
 import io
 import json
@@ -59,7 +59,7 @@ async def test_align_binds_recorded_version_not_latest(tmp_path, monkeypatch):
 
     async def align(path, output_dir):
         output = output_dir / "fixture.srt"
-        output.write_text("1\n00:00:00,000 --> 00:00:01,000\n固定测试\n")
+        output.write_text("1\n00:00:00,000 --> 00:00:01,000\nTest fixture\n")
         return {"path": str(output)}
 
     monkeypatch.setattr(worker, "db_session", database)
@@ -86,10 +86,10 @@ async def test_mismatched_version_rejected_before_asr(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "get_settings", lambda: SimpleNamespace(storage_dir=tmp_path))
 
     async def forbidden(*args):
-        pytest.fail("版本不匹配时不能调用 ASR")
+        pytest.fail("Do not call ASR when versions do not match")
 
     monkeypatch.setattr(processing, "align_recording", forbidden)
-    with pytest.raises(ValueError, match="拒绝调用 ASR"):
+    with pytest.raises(ValueError, match="ASR will not be called"):
         await worker.perform(
             {
                 "kind": "align",

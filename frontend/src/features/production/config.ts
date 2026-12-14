@@ -10,22 +10,22 @@ export type ProductionConfig = {
 };
 
 export const productionConfig = {
-  title: '生产看板',
-  description: '从选题到交付，跟进每条内容的制作进度。',
-  contentHeading: '事件生产线',
-  taskHeading: '后台任务',
+  title: 'Production board',
+  description: 'Follow each story from topic selection to delivery.',
+  contentHeading: 'Event pipeline',
+  taskHeading: 'Background tasks',
   eventStages: [
-    { key: 'selection', label: '待选题 / 已认领', states: ['observing', 'candidate', 'notified', 'claimed'] },
-    { key: 'research', label: '研究中', states: ['researching'] },
-    { key: 'content', label: '制作中', states: ['producing'] },
-    { key: 'recording', label: '待录制', states: ['ready'] },
-    { key: 'published', label: '已发布', states: ['published'] },
+    { key: 'selection', label: 'Awaiting selection / Claimed', states: ['observing', 'candidate', 'notified', 'claimed'] },
+    { key: 'research', label: 'Researching', states: ['researching'] },
+    { key: 'content', label: 'Producing', states: ['producing'] },
+    { key: 'recording', label: 'Ready to record', states: ['ready'] },
+    { key: 'published', label: 'Published', states: ['published'] },
   ],
   taskGroups: [
-    { key: 'waiting', label: '等待执行', states: ['queued', 'retry_wait'] },
-    { key: 'running', label: '执行中', states: ['running'] },
-    { key: 'complete', label: '已完成', states: ['succeeded'] },
-    { key: 'attention', label: '需要处理', states: ['failed', 'blocked'] },
+    { key: 'waiting', label: 'Waiting', states: ['queued', 'retry_wait'] },
+    { key: 'running', label: 'Running', states: ['running'] },
+    { key: 'complete', label: 'Completed', states: ['succeeded'] },
+    { key: 'attention', label: 'Needs attention', states: ['failed', 'blocked'] },
   ],
 } satisfies ProductionConfig;
 
@@ -43,7 +43,7 @@ function uniqueDefinitions(definitions: readonly BoardDefinition[]): BoardDefini
 
 export function getEventStages(config: ProductionConfig = productionConfig): BoardDefinition[] {
   const stages = uniqueDefinitions(config.eventStages);
-  if (!stages.some(stage => stage.key === 'unknown')) stages.push({ key: 'unknown', label: '其他状态', states: [] });
+  if (!stages.some(stage => stage.key === 'unknown')) stages.push({ key: 'unknown', label: 'Other states', states: [] });
   return stages;
 }
 
@@ -55,8 +55,8 @@ export function getTaskGroups(config: ProductionConfig = productionConfig): Boar
     if (group.key !== 'attention') group.states = group.states.filter(state => !attentionStates.includes(state));
   });
   if (attention) attention.states = [...new Set([...attention.states, ...attentionStates])];
-  else groups.push({ key: 'attention', label: '需要处理', states: attentionStates });
-  if (!groups.some(group => group.key === 'unknown')) groups.push({ key: 'unknown', label: '未知状态', states: [] });
+  else groups.push({ key: 'attention', label: 'Needs attention', states: attentionStates });
+  if (!groups.some(group => group.key === 'unknown')) groups.push({ key: 'unknown', label: 'Unknown state', states: [] });
   return groups;
 }
 

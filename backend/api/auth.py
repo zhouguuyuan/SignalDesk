@@ -16,9 +16,9 @@ from backend.settings import get_settings
 
 router = APIRouter(prefix="/api/auth")
 passwords = PasswordHasher()
-# 与有效账号无关的恒定校验，减少账号存在性时序差异。
+# Use a constant check independent of valid accounts to reduce account-existence timing differences.
 DUMMY_HASH = passwords.hash(secrets.token_urlsafe(24))
-# 单进程 API 中最多执行一次高内存密码校验；避免小内存服务器被并发哈希耗尽。
+# Allow at most one memory-intensive password check per API process to prevent concurrent hashing from exhausting small hosts.
 _hash_slot = BoundedSemaphore(1)
 _failure_lock = Lock()
 _FAILURE_IP_LIMIT = 1024
@@ -26,7 +26,7 @@ _failures: OrderedDict[str, list[float]] = OrderedDict()
 
 
 def _expire_failures(at: float) -> None:
-    # 调用方持锁；只保存最近一分钟的失败，且最多记录固定数量的 IP。
+    # The caller holds the lock; retain only failures from the last minute and cap the number of recorded IPs.
     for ip, attempts in list(_failures.items()):
         recent = [t for t in attempts if at - t < 60]
         if recent:
@@ -39,7 +39,7 @@ def _check_failure_limit(ip: str, at: float) -> None:
     with _failure_lock:
         _expire_failures(at)
         if len(_failures.get(ip, [])) >= 8:
-            raise HTTPException(429, "登录尝试过多，请一分钟后重试")
+            raise HTTPException(429, "Too many sign-in attempts; try again in one minute")
 
 
 def _record_failure(ip: str, at: float) -> None:
@@ -74,7 +74,7 @@ class Registration(BaseModel):
     @classmethod
     def valid_username(cls, value):
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value):
-            raise ValueError("用户名只能使用小写 ASCII 字母、数字、下划线和连字符")
+            raise ValueError("Usernames may contain only lowercase ASCII letters, digits, underscores, and hyphens")
         return value
 
 
@@ -87,7 +87,7 @@ def _registration_open(settings=None) -> bool:
     )
 
 
-def _check_origin(request: Request, message: str = "请从本站提交") -> None:
+def _check_origin(request: Request, message: str = "Submit from this site") -> None:
     origin = request.headers.get("origin")
     settings = get_settings()
     allowed_origins = {settings.public_url.rstrip("/"), f"https://{request.headers.get('host')}"}
@@ -98,34 +98,34 @@ def _check_origin(request: Request, message: str = "请从本站提交") -> None
 
 
 def public_user(user):
-    return {"id": user.id, "username": "团队" if get_settings().shared_key_only else user.username, "role": user.role}
+    return {"id": user.id, "username": "Team" if get_settings().shared_key_only else user.username, "role": user.role}
 
 
 def current_user(request: Request):
     token = request.cookies.get("signaldesk_session", "")
     if not token or len(token) > 100:
-        raise HTTPException(401, "请先登录")
+        raise HTTPException(401, "Sign in first")
     with db_session() as session:
         login = session.get(Session, token)
         user = session.get(User, login.user_id) if login and login.expires_at > now() else None
         if not user or not user.active:
-            raise HTTPException(401, "会话无效或已过期")
+            raise HTTPException(401, "Session is invalid or expired")
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             csrf = request.headers.get("x-csrf-token", "")
             if not csrf or not secrets.compare_digest(csrf, login.csrf_token):
-                raise HTTPException(403, "CSRF 校验失败，请刷新登录状态")
+                raise HTTPException(403, "CSRF check failed; refresh your sign-in session")
         request.state.csrf_token = login.csrf_token
         return user
 
 
 def require_editor(user):
     if user.role not in ("editor", "admin"):
-        raise HTTPException(403, "需要编辑权限")
+        raise HTTPException(403, "Editor access required")
 
 
 def require_admin(user):
     if user.role != "admin":
-        raise HTTPException(403, "需要管理员权限")
+        raise HTTPException(403, "Administrator access required")
 
 
 class KeyLogin(BaseModel):
@@ -145,8 +145,8 @@ def options():
 @router.post("/login")
 def login(data: Login, request: Request, response: Response):
     if get_settings().shared_key_only:
-        raise HTTPException(404, "请使用密钥入口")
-    _check_origin(request, "请从本站登录")
+        raise HTTPException(404, "Use the key sign-in entry point")
+    _check_origin(request, "Sign in from this site")
     return _login(data, request, response)
 
 
@@ -154,8 +154,8 @@ def login(data: Login, request: Request, response: Response):
 def key_login(data: KeyLogin, request: Request, response: Response):
     settings = get_settings()
     if not settings.shared_key_only or getattr(settings, "registration_enabled", False):
-        raise HTTPException(404, "请使用账号登录")
-    _check_origin(request, "请从本站输入密钥")
+        raise HTTPException(404, "Use account sign-in")
+    _check_origin(request, "Enter your key from this site")
     return _login(Login(username=settings.shared_key_username, password=data.key), request, response)
 
 
@@ -163,21 +163,21 @@ def key_login(data: KeyLogin, request: Request, response: Response):
 def register(data: Registration, request: Request, response: Response):
     settings = get_settings()
     if not getattr(settings, "registration_enabled", False):
-        raise HTTPException(404, "注册未开放")
+        raise HTTPException(404, "Registration is closed")
     if getattr(settings, "shared_key_only", False):
-        raise HTTPException(424, "注册配置与旧密钥模式冲突")
+        raise HTTPException(424, "Registration configuration conflicts with legacy key-only mode")
     registration_key_hash = getattr(settings, "registration_key_hash", "")
     if not registration_key_hash:
-        raise HTTPException(424, "注册缺少服务端注册码哈希配置")
-    _check_origin(request, "请从本站注册")
+        raise HTTPException(424, "Registration requires a server-side registration-key hash")
+    _check_origin(request, "Register from this site")
     if secrets.compare_digest(data.password.encode("utf-8"), data.registration_key.encode("utf-8")):
-        raise HTTPException(422, "新密码不能使用注册码")
+        raise HTTPException(422, "The new password must differ from the registration key")
 
     ip = request.client.host if request.client else "unknown"
     at = time.monotonic()
     _check_failure_limit(ip, at)
     if not _hash_slot.acquire(blocking=False):
-        raise HTTPException(429, "注册校验繁忙，请稍后重试")
+        raise HTTPException(429, "Registration verification is busy; try again later")
     try:
         with db_session() as session:
             try:
@@ -186,7 +186,7 @@ def register(data: Registration, request: Request, response: Response):
                 valid_key = False
             if not valid_key:
                 _record_failure(ip, at)
-                raise HTTPException(401, "注册码不正确")
+                raise HTTPException(401, "Incorrect registration key")
 
             admin_hashes = session.scalars(
                 select(User.password_hash).where(User.role == "admin", User.active.is_(True))
@@ -197,7 +197,7 @@ def register(data: Registration, request: Request, response: Response):
                 except (VerificationError, InvalidHashError):
                     admin_uses_key = False
                 if admin_uses_key:
-                    raise HTTPException(424, "注册码不能复用管理员登录密码，请先分离密码")
+                    raise HTTPException(424, "The registration key must differ from the administrator password; separate them first")
 
             password_hash = passwords.hash(data.password)
             try:
@@ -205,7 +205,7 @@ def register(data: Registration, request: Request, response: Response):
                 session.add(user)
                 session.flush()
             except IntegrityError:
-                raise HTTPException(409, "用户名已存在") from None
+                raise HTTPException(409, "Username already exists") from None
 
             with _failure_lock:
                 _failures.pop(ip, None)
@@ -242,7 +242,7 @@ def _login(data: Login, request: Request, response: Response):
     at = time.monotonic()
     _check_failure_limit(ip, at)
     if not _hash_slot.acquire(blocking=False):
-        raise HTTPException(429, "登录校验繁忙，请稍后重试")
+        raise HTTPException(429, "Sign-in verification is busy; try again later")
     try:
         with db_session() as session:
             user = session.scalar(select(User).where(User.username == data.username, User.active.is_(True)))
@@ -252,7 +252,7 @@ def _login(data: Login, request: Request, response: Response):
                 valid = False
             if not valid or not user:
                 _record_failure(ip, at)
-                raise HTTPException(401, "密钥不正确" if get_settings().shared_key_only else "用户名或密码不正确")
+                raise HTTPException(401, "Incorrect key" if get_settings().shared_key_only else "Incorrect username or password")
             with _failure_lock:
                 _failures.pop(ip, None)
             return _issue_session(user, session, response)

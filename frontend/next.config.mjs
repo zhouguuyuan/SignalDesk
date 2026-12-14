@@ -1,4 +1,4 @@
-/** Next 配置类型提示。 */
+/** Next configuration type hint. */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,

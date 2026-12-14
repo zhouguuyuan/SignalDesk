@@ -9,8 +9,8 @@ export type RadarConfig = {
 };
 
 export const radarConfig = {
-  title: '趋势雷达',
-  description: '发现值得跟进的事件，把好选题送进生产流程。',
+  title: 'Trend radar',
+  description: 'Discover events worth following and bring promising stories into production.',
   optionalColumns: ['interest', 'score', 'status', 'feedback'],
   showTags: true,
   showSelectionReason: true,

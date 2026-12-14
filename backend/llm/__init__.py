@@ -1,4 +1,4 @@
-"""OpenAI-compatible模型接口。"""
+"""OpenAI-compatible model interface."""
 
 from .client import complete_json, embed_text
 

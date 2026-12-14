@@ -1,21 +1,21 @@
-## 改动说明
+## What changed
 
-<!-- 简述这次修改解决了什么问题、用户可观察到的行为变化，以及涉及的主要文件路径。 -->
+<!-- Describe the problem solved, observable behavior changes, and main affected paths. -->
 
-- 影响模块：<!-- 来源/adapter、主题/catalog、雷达/事件、工作流/设置、生产/内容工厂、PPT/口播/插件、API/契约、文档/CI -->
-- 主要路径：
+- Affected components:<!-- Sources/adapters, topics/catalog, radar/events, workflows/settings, production/content studio, slides/narration/plugins, API/contracts, documentation/CI -->
+- Main paths:
 
-## 契约与安全检查
+## Contracts and safety
 
-- [ ] 如涉及跨模块字段或表结构变化，已同步更新 `docs/implementation-contract.md`、前端类型或 Alembic 迁移。
-- [ ] 未破坏主题配置单一入口（`get_pipeline_config().topic`）、SSRF 防护、预算上限、事实引用或版本乐观锁校验。
-- [ ] 未提交 `.env`、`admin-password`、`instance.json`、`storage/`、数据库文件或真实凭据。
+- [ ] For cross-module field or schema changes, update `docs/implementation-contract.md`, frontend types, or Alembic migrations as appropriate.
+- [ ] Preserve the single topic configuration entry point (`get_pipeline_config().topic`), SSRF protection, budget limits, factual citations, and optimistic version checks.
+- [ ] Do not commit `.env`, `admin-password`, `instance.json`, `storage/`, database files, or real credentials.
 
-## 测试与验证
+## Tests and verification
 
-<!-- 列出实际运行的命令与结果；未运行部分（如本地无 PostgreSQL / LibreOffice / 真实模型 Key）请简要说明。 -->
+<!-- List commands actually run and their results. Explain checks not run, such as when PostgreSQL, LibreOffice, or model credentials are unavailable. -->
 
 ```text
-命令：
-结果：
+Command:
+Result:
 ```

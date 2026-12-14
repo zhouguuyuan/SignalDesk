@@ -1,1 +1,1 @@
-"""固定内容流水线：配置、运行快照与阶段依赖。"""
+"""Fixed content pipeline with configuration, run snapshots, and stage dependencies."""

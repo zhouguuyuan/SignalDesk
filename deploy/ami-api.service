@@ -1,5 +1,5 @@
 [Unit]
-Description=AMI 私有工作台 API
+Description=SignalDesk private workspace API
 After=network.target postgresql@18-main.service
 Requires=postgresql@18-main.service
 StartLimitIntervalSec=300

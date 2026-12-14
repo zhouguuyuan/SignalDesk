@@ -1,4 +1,4 @@
-"""固定工作流的真实 DB/队列/工件连接；外部来源与模型使用明确夹具。"""
+"""Real DB, queue, and artifact connections for the fixed workflow; external sources and models use explicit fixtures."""
 import asyncio
 import json
 from datetime import timedelta
@@ -51,9 +51,9 @@ def client_for(role="admin"):
 
 
 def plan_fixture(report, report_id):
-    return ContentPlan(event_id=report.event_id, report_id=report_id, title="固定测试资料", hook="仅测试，不是真实新闻",
+    return ContentPlan(event_id=report.event_id, report_id=report_id, title="Synthetic test material", hook="For tests only, not real news",
         variants={key: ContentVariant(duration_seconds=duration, scenes=[Scene(id="scene-one", duration_seconds=duration,
-            layout="overview", headline="固定测试资料", narration="测试数字为 42", bullets=[],
+            layout="overview", headline="Synthetic test material", narration="The test number is 42", bullets=[],
             fact_ids=[report.confirmed_facts[0].id], source_ids=[report.sources[0].id])])
             for key, duration in (("60s", 60), ("90s", 90), ("5min", 300))})
 
@@ -67,8 +67,8 @@ def test_routes_use_real_request_headers_and_record_selected_profile(configured,
         return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok":true}'}}],
                                         "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
     monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
-    assert asyncio.run(llm.complete_json("research", "固定测试 JSON", {})) == {"ok": True}
-    assert asyncio.run(llm.complete_json("content_plan", "固定测试 JSON", {})) == {"ok": True}
+    assert asyncio.run(llm.complete_json("research", "Fixture JSON", {})) == {"ok": True}
+    assert asyncio.run(llm.complete_json("content_plan", "Fixture JSON", {})) == {"ok": True}
     assert requests == [("https://information.example/v1/chat/completions", "Bearer fixture-information-secret", "information-model"),
                         ("https://production.example/v1/chat/completions", "Bearer fixture-production-secret", "production-model")]
     with db_session() as session:
@@ -85,11 +85,11 @@ def test_config_permissions_masking_and_video_market_appends_only_installed_node
     assert public["secrets"]["default"]
     body = {"config": public["config"], "expected_revision": public["config"]["revision"], "secrets": {}}
     assert editor.put("/api/pipeline/config", json=body).status_code == 403
-    assert editor.post("/api/sources", json={"name": "公开 RSS", "url": "https://example.test/feed"}).status_code == 403
-    assert admin.post("/api/sources", json={"name": "危险地址", "url": "https://127.0.0.1/feed"}).status_code == 422
-    created_source = admin.post("/api/sources", json={"name": "公开 RSS", "url": "https://example.test/feed"})
+    assert editor.post("/api/sources", json={"name": "Public RSS", "url": "https://example.test/feed"}).status_code == 403
+    assert admin.post("/api/sources", json={"name": "Unsafe address", "url": "https://127.0.0.1/feed"}).status_code == 422
+    created_source = admin.post("/api/sources", json={"name": "Public RSS", "url": "https://example.test/feed"})
     assert created_source.status_code == 201
-    assert admin.post("/api/sources", json={"name": "重复来源", "url": "https://example.test/feed"}).status_code == 409
+    assert admin.post("/api/sources", json={"name": "Duplicate source", "url": "https://example.test/feed"}).status_code == 409
     no_csrf = client_for()
     no_csrf.headers.pop("X-CSRF-Token")
     assert no_csrf.put("/api/pipeline/config", json=body).status_code == 403
@@ -112,7 +112,7 @@ def test_disabled_research_claims_without_producing_jobs(configured):
     cfg.stages.research = False
     runtime.save_pipeline_config(cfg, {}, cfg.revision)
     with db_session() as session:
-        event = Event(title="研究关闭测试")
+        event = Event(title="Research-disabled test")
         session.add(event)
         session.flush()
         eid = event.id
@@ -137,10 +137,10 @@ def test_collection_to_scripts_then_independent_narration_keeps_old_artifacts(co
     cfg.stages.notify = False
     runtime.save_pipeline_config(cfg, {}, cfg.revision)
     with db_session() as session:
-        session.add(Source(id="pipeline-fixture", name="固定测试", kind="rss", url="https://example.test/feed", official=True))
+        session.add(Source(id="pipeline-fixture", name="Test fixture", kind="rss", url="https://example.test/feed", official=True))
     async def collect(*args, **kwargs):
         return CollectionResult(articles=[ArticleInput(url="https://example.test/model", title="OpenAI introduces GPT-7",
-            content="固定测试资料，不是真实新闻。A new foundation model release.")], cursor={})
+            content="Synthetic test material, not real news. A new foundation model release.")], cursor={})
     async def no_embedding(*args, **kwargs):
         return None, None, None
     async def no_scoring(*args, **kwargs):
@@ -186,10 +186,10 @@ def test_collection_to_scripts_then_independent_narration_keeps_old_artifacts(co
     assert next(n for n in graph["nodes"] if n["id"] == "ppt")["status"] == "skipped"
     from backend.pipeline import narration
     async def narration_model(*args, **kwargs):
-        return {"narrations": {"90s": {"scene-one": "这是固定测试，测试数字为 42"}}}
+        return {"narrations": {"90s": {"scene-one": "This is a test fixture; the test number is 42"}}}
     monkeypatch.setattr(narration, "complete_json", narration_model)
     response = editor.post(f"/api/projects/{project_id}/narration", json={"expected_version": 1,
-        "variant": "90s", "scene_id": "scene-one", "instruction": "更适合口播"})
+        "variant": "90s", "scene_id": "scene-one", "instruction": "Make it more suitable for narration"})
     assert response.status_code == 200, response.text
     task = queue.claim("pipeline-fixture-worker")
     assert task["kind"] == "narration"
@@ -200,7 +200,7 @@ def test_collection_to_scripts_then_independent_narration_keeps_old_artifacts(co
         assert project.current_version == 2
         latest = session.scalar(select(ContentPlanVersion).where(ContentPlanVersion.project_id == project_id,
                                                                  ContentPlanVersion.version == 2))
-        assert latest.data["variants"]["90s"]["scenes"][0]["narration"].startswith("这是固定测试")
+        assert latest.data["variants"]["90s"]["scenes"][0]["narration"].startswith("This is a test fixture")
     assert all(Path(path).is_file() for path in old_files)
     assert calls == ["research", "plan"]
 
@@ -208,7 +208,7 @@ def test_collection_to_scripts_then_independent_narration_keeps_old_artifacts(co
 def test_explicit_research_after_reconfiguration_uses_new_snapshot(configured):
     editor = client_for("editor")
     with db_session() as session:
-        event = Event(title="配置修复后重试的固定资料")
+        event = Event(title="Fixture material retried after configuration repair")
         session.add(event)
         session.flush()
         event_id = event.id
@@ -247,7 +247,7 @@ def test_uploaded_audio_and_server_owned_routes_reach_render(configured, monkeyp
     user_id = editor.get("/api/auth/me").json()["user"]["id"]
     report = ResearchReport.model_validate_json((ROOT / "tests/fixtures/research.json").read_text())
     with db_session() as session:
-        event = Event(title="明确的上传音频测试", owner_id=user_id, status="producing")
+        event = Event(title="Explicit uploaded audio test", owner_id=user_id, status="producing")
         session.add(event)
         session.flush()
         eid = report.event_id = event.id
@@ -276,11 +276,11 @@ def test_uploaded_audio_and_server_owned_routes_reach_render(configured, monkeyp
     assert task["payload"]["run_spec"]["routing"] == runtime.snapshot_run_spec()["routing"]
     captured = []
     async def fixture_export(plan, report, root, options):
-        # 本测试只验证上传→队列→导出边界；真实 FFmpeg 另有本机工件验收。
+        # This test checks only the upload-to-queue-to-export boundary; real FFmpeg output is verified separately locally.
         captured.append(options)
         assert Path(options["audio_path"]).read_bytes() == buffer.getvalue()
         target = root / "boundary-fixture.txt"
-        target.write_text("明确标记的导出边界夹具，不是视频")
+        target.write_text("Explicit export-boundary fixture, not a video")
         return [{"kind": "boundary_fixture", "path": str(target), "media_type": "text/plain"}]
     monkeypatch.setattr(exporter, "export_bundle", fixture_export)
     asyncio.run(run_one(task))
@@ -295,7 +295,7 @@ def test_uploaded_audio_and_server_owned_routes_reach_render(configured, monkeyp
     repeated = editor.post(f"/api/projects/{project_id}/render", json={"expected_version": 1, "audio_media_id": media_id})
     assert repeated.status_code == 200 and repeated.json()["version"] == 2
     assert Path(artifact.path).is_file()
-    # 同配置版本里改变单次音频也不能复用旧排队 payload；新内容版本使旧任务过期。
+    # Changing one-off audio under the same config version must not reuse an old queued payload; a new content version makes old jobs stale.
     without_audio = editor.post(f"/api/projects/{project_id}/render", json={"expected_version": 2})
     assert without_audio.status_code == 200 and without_audio.json()["version"] == 3
     assert without_audio.json()["job_id"] != repeated.json()["job_id"]
@@ -305,7 +305,7 @@ def test_uploaded_audio_and_server_owned_routes_reach_render(configured, monkeyp
     asyncio.run(run_one(missing_audio_task))
     with db_session() as session:
         stale = session.get(Job, old_task["id"])
-        assert stale.status == "failed" and "计划已更新" in stale.error
+        assert stale.status == "failed" and "The plan was updated" in stale.error
         blocked = session.get(Job, missing_audio_task["id"])
         assert blocked.status == "blocked" and "TTS" in blocked.error
-    assert len(captured) == 1  # 未启用 TTS 不会被视频隐式执行，也不浪费调用 renderer。
+    assert len(captured) == 1  # Disabled TTS is never invoked implicitly by video output, and the renderer is not called unnecessarily.

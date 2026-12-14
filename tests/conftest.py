@@ -1,4 +1,4 @@
-"""PostgreSQL 集成测试只创建并清理本次测试的独立 schema。"""
+"""PostgreSQL integration tests create and clean up only their own isolated schema."""
 
 import os
 from uuid import uuid4
@@ -17,7 +17,7 @@ def postgres(monkeypatch):
         configured = get_settings().database_url
         parsed = make_url(configured)
         if parsed.host not in ("localhost", "127.0.0.1") or parsed.port != 55432:
-            pytest.skip("未配置隔离测试数据库；不自动在非本机数据库创建测试 schema")
+            pytest.skip("No isolated test database configured; test schemas are never created automatically on non-local databases")
         url = configured
     admin = create_engine(url, connect_args={"connect_timeout": 3})
     schema = "sdtest_" + uuid4().hex
@@ -27,7 +27,7 @@ def postgres(monkeypatch):
             conn.execute(text(f"CREATE SCHEMA {schema}"))
     except Exception:
         admin.dispose()
-        pytest.skip("PostgreSQL/pgvector 尚不可用：此集成测试未执行，不能算验收通过")
+        pytest.skip("PostgreSQL/pgvector is unavailable: this integration test did not run and does not count as acceptance")
     test_url = make_url(url).update_query_dict({"options": f"-csearch_path={schema},public"})
     monkeypatch.setenv("SIGNALDESK_DATABASE_URL", test_url.render_as_string(hide_password=False))
     get_settings.cache_clear()
@@ -35,9 +35,9 @@ def postgres(monkeypatch):
     try:
         with engine().begin() as connection:
             if connection.execute(text("SELECT current_schema()")).scalar_one() != schema:
-                raise RuntimeError("测试连接未进入本次专用 schema，拒绝运行")
-            # public 中已有同名业务表时，默认 checkfirst 会误认其为测试表。
-            # 显式创建当前新 schema 的表，再核对未限定表名实际解析的命名空间。
+                raise RuntimeError("The test connection is outside its dedicated schema; refusing to run")
+            # With business tables of the same name in public, default checkfirst would mistake them for test tables.
+            # Create tables explicitly in the new schema, then verify the namespace used to resolve unqualified names.
             Base.metadata.create_all(connection, checkfirst=False)
             resolved = connection.execute(
                 text(
@@ -45,7 +45,7 @@ def postgres(monkeypatch):
                 )
             ).scalar_one()
             if resolved != schema:
-                raise RuntimeError("测试表解析到了其他 schema，拒绝运行")
+                raise RuntimeError("Test tables resolve to another schema; refusing to run")
         yield engine()
     finally:
         engine().dispose()

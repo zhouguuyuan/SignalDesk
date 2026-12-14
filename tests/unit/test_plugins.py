@@ -26,11 +26,11 @@ def test_list_plugins_hides_manifest_secrets(tmp_path, monkeypatch):
 def _plan():
     variants = {
         key: ContentVariant(duration_seconds=seconds, scenes=[Scene(
-            id=f"scene-{key}", duration_seconds=seconds, layout="overview", headline="标题", narration="口播",
+            id=f"scene-{key}", duration_seconds=seconds, layout="overview", headline="Headline", narration="Narration",
         )])
         for key, seconds in (("60s", 60), ("90s", 90), ("5min", 300))
     }
-    return ContentPlan(event_id="event", report_id="report", title="标题", hook="开场", variants=variants)
+    return ContentPlan(event_id="event", report_id="report", title="Headline", hook="Opening", variants=variants)
 
 
 def test_presenton_downloads_same_host_pptx_path(tmp_path, monkeypatch):
@@ -70,7 +70,7 @@ def test_presenton_downloads_same_host_pptx_path(tmp_path, monkeypatch):
             "url": f"http://127.0.0.1:{server.server_port}",
         }]}), encoding="utf-8")
         monkeypatch.setenv("SIGNALDESK_PLUGIN_CONFIG_FILE", str(manifest))
-        files = render_presentation("presenton", _plan(), ResearchReport(event_id="event", summary="摘要"), tmp_path / "out")
+        files = render_presentation("presenton", _plan(), ResearchReport(event_id="event", summary="Summary"), tmp_path / "out")
         assert (tmp_path / "out" / "presentation" / "presenton.pptx").read_bytes() == pptx
         assert b'"export_as": "pptx"' in received["body"]
         assert files[0]["kind"] == "presentation"
@@ -81,9 +81,9 @@ def test_presenton_downloads_same_host_pptx_path(tmp_path, monkeypatch):
 
 
 def _report():
-    source = EvidenceSource(id="source", url="https://example.invalid", title="来源", excerpt="已确认")
-    fact = Fact(id="fact", text="已确认", source_ids=["source"], quotes={"source": "已确认"}, status="confirmed")
-    return ResearchReport(event_id="event", summary="摘要", confirmed_facts=[fact], sources=[source])
+    source = EvidenceSource(id="source", url="https://example.invalid", title="Source", excerpt="Confirmed")
+    fact = Fact(id="fact", text="Confirmed", source_ids=["source"], quotes={"source": "Confirmed"}, status="confirmed")
+    return ResearchReport(event_id="event", summary="Summary", confirmed_facts=[fact], sources=[source])
 
 
 def test_command_plugin_executes_with_json_protocol():
@@ -93,37 +93,37 @@ def test_command_plugin_executes_with_json_protocol():
 
 def test_command_plugin_rejects_invalid_json_and_timeout():
     invalid = PluginSpec("invalid", "Invalid", "1", ("ppt",), command=(sys.executable, "-c", "print('not-json')"))
-    with pytest.raises(ValueError, match="未返回 JSON"):
+    with pytest.raises(ValueError, match="did not return JSON"):
         _run_command(invalid, {})
     timeout = PluginSpec("timeout", "Timeout", "1", ("ppt",), command=(sys.executable, "-c", "import time; time.sleep(1)"))
-    with pytest.raises(RuntimeError, match="超时"):
+    with pytest.raises(RuntimeError, match="timed out"):
         _run_command(timeout, {}, timeout=0.05)
 
 
 def test_command_timeout_starts_before_large_payload_to_non_reader():
     spec = PluginSpec("blocked", "Blocked", "1", ("ppt",), command=(sys.executable, "-c", "import time; time.sleep(1)"))
-    with pytest.raises(RuntimeError, match="超时"):
+    with pytest.raises(RuntimeError, match="timed out"):
         _run_command(spec, {"payload": "x" * (2 * 1024 * 1024)}, timeout=0.05)
 
 
 def test_narration_validation_allows_only_narration_changes():
     source = _report()
     previous = ContentPlan(
-        event_id="event", report_id="report", title="标题", hook="开场",
+        event_id="event", report_id="report", title="Headline", hook="Opening",
         variants={key: ContentVariant(duration_seconds=seconds, scenes=[Scene(
-            id=f"scene-{key}", duration_seconds=seconds, layout="overview", headline="标题", narration="原口播",
+            id=f"scene-{key}", duration_seconds=seconds, layout="overview", headline="Headline", narration="Original narration",
             source_ids=["source"], fact_ids=["fact"],
         )]) for key, seconds in (("60s", 60), ("90s", 90), ("5min", 300))},
     )
     updated = previous.model_copy(deep=True)
-    updated.variants["90s"].scenes[0].narration = "新口播"
+    updated.variants["90s"].scenes[0].narration = "New narration"
     assert validate_narration_change(previous, updated, source) is updated
     invalid = previous.model_copy(deep=True)
-    invalid.variants["90s"].scenes[0].headline = "非法修改"
-    with pytest.raises(ValueError, match="只能修改 narration"):
+    invalid.variants["90s"].scenes[0].headline = "Illegal edit"
+    with pytest.raises(ValueError, match="may change only narration"):
         validate_narration_change(previous, invalid, source)
 
 
 def test_builtin_tts_is_explicitly_not_configured(tmp_path):
-    with pytest.raises(NotConfigured, match="未配置 TTS"):
-        synthesize_audio("builtin", _plan(), ResearchReport(event_id="event", summary="摘要"), tmp_path)
+    with pytest.raises(NotConfigured, match="TTS is not configured"):
+        synthesize_audio("builtin", _plan(), ResearchReport(event_id="event", summary="Summary"), tmp_path)

@@ -1,4 +1,4 @@
-# 任务模型只从环境变量或此文件读取，不保存任何凭据。
+# Task models are read only from environment variables or this file; no credentials are stored.
 default:
   provider: openai_compatible
   model: ""

@@ -1,5 +1,5 @@
 [Unit]
-Description=AMI 私有模型网关反向隧道
+Description=SignalDesk private model-gateway reverse tunnel
 ConditionPathExists=/etc/ami/gateway.env
 StartLimitIntervalSec=300
 StartLimitBurst=3

@@ -1,7 +1,7 @@
-"""本机实例的幂等初始化。
+"""Idempotent local instance initialization.
 
-此模块只负责文件系统配置，不连接数据库、不创建系统用户，也不打印任何秘密。
-数据库迁移和来源 seed 由 compose 的一次性 ``migrate`` 服务或 scripts/dev setup 执行。
+This module configures files only; it does not connect to the database, create system users, or print secrets.
+Database migrations and source seeding are handled by the one-shot Compose ``migrate`` service or scripts/dev setup.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _private_write(path: Path, content: str) -> bool:
-    """仅在文件不存在时以 0600 创建文件，返回是否创建。"""
+    """Create a missing file with mode 0600 and return whether it was created."""
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -41,10 +41,10 @@ def initialize_instance(
     env_file: Path | None = None,
     template_file: Path | None = None,
 ) -> dict[str, Path | bool]:
-    """创建缺失的实例目录、``.env`` 与管理员密码文件。
+    """Create missing instance directories, ``.env``, and the administrator password file.
 
-    已有配置、密码文件和数据绝不覆盖。返回路径与是否新建的状态，便于 CLI
-    给出不含秘密的下一步提示；函数不会读取或回显已有 env 内容。
+    Never overwrite existing configuration, password files, or data. Return paths and creation flags so the CLI
+    can show next steps without secrets; do not read or echo existing env content.
     """
     instance_dir = Path(instance_dir).expanduser().resolve()
     instance_dir.mkdir(parents=True, exist_ok=True)
@@ -78,8 +78,8 @@ def initialize_instance(
     config.mkdir(parents=True, exist_ok=True)
     cache = instance_dir / "cache"
     cache.mkdir(parents=True, exist_ok=True)
-    # Pipeline 默认配置由主服务模块维护；在模块尚未安装的精简环境中保持
-    # 文件初始化可用，正式运行时由 initialize_instance_config() 幂等写入。
+    # The main service owns default pipeline configuration; keep file initialization available
+    # in minimal environments where the module is not installed. At runtime, initialize_instance_config() writes it idempotently.
     old_env_file = os.environ.get("SIGNALDESK_ENV_FILE")
     old_instance_dir = os.environ.get("SIGNALDESK_INSTANCE_DIR")
     try:
@@ -95,8 +95,8 @@ def initialize_instance(
             from backend.pipeline.config import initialize_instance_config
             initialize_instance_config()
         except ModuleNotFoundError:
-            # ``init`` 是无依赖的文件初始化入口；setup 会在 uv 环境中再次
-            # 执行迁移和 pipeline 配置初始化。
+            # ``init`` initializes files without dependencies; setup subsequently runs migrations
+            # and pipeline configuration initialization in the uv environment.
             pass
     finally:
         if old_env_file is None:
@@ -131,11 +131,11 @@ def _read_admin_password(instance_dir: Path) -> str | None:
 
 
 def bootstrap_admin(instance_dir: Path) -> bool:
-    """使用一次性本机密码文件创建 owner；已有账号一律保留。"""
+    """Create an owner from the one-time local password file, preserving all existing accounts."""
     password = _read_admin_password(instance_dir)
     if password is None:
         return False
-    # 延迟导入，保证 ``scripts/dev init`` 不需要数据库驱动即可运行。
+    # Delay imports so scripts/dev init runs without database drivers.
     from sqlalchemy import select
     from backend.api.auth import passwords
     from backend.db import db_session
@@ -152,14 +152,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--instance-dir", type=Path, default=ROOT)
     parser.add_argument("--env-file", type=Path)
-    parser.add_argument("--bootstrap-admin", action="store_true", help="迁移后幂等创建 owner 管理员")
+    parser.add_argument("--bootstrap-admin", action="store_true", help="Idempotently create the owner administrator after migration")
     args = parser.parse_args()
     if args.bootstrap_admin:
         bootstrap_admin(args.instance_dir)
         return
     result = initialize_instance(args.instance_dir, env_file=args.env_file)
-    print(f"实例配置已就绪：{result['env_file']}")
-    print(f"管理员初始密码文件（仅本机可读）：{result['admin_password_file']}")
+    print(f"Instance configuration ready: {result['env_file']}")
+    print(f"Initial administrator password file (local access only): {result['admin_password_file']}")
 
 
 if __name__ == "__main__":

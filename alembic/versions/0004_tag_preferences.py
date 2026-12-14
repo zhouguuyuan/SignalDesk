@@ -1,4 +1,4 @@
-"""增加共享内容标签与成员显式反馈。"""
+"""Add shared content tags and explicit member feedback."""
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
@@ -8,6 +8,7 @@ down_revision = "0003_ai_selection"
 branch_labels = None
 depends_on = None
 
+# Frozen historical copy; revision 0006 translates untouched defaults without changing aliases.
 _SEEDS = (
     ("10000000-0000-4000-8000-000000000001", "model-release", "模型发布", "新模型、模型版本或权重发布", ["模型发布", "model release", "foundation model", "language model"]),
     ("10000000-0000-4000-8000-000000000002", "reasoning-models", "推理模型", "推理模型与推理能力", ["推理模型", "reasoning model", "reasoning models"]),

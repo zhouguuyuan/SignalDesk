@@ -1,4 +1,4 @@
-"""SignalDesk 公开信息源采集。"""
+"""SignalDesk public-source collection."""
 
 from .service import collect_source
 

@@ -1,4 +1,4 @@
-"""需登录的标签维护与团队事件反馈接口。"""
+"""Authenticated tag management and team event feedback endpoints."""
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -58,13 +58,13 @@ def create_tag(data: TagCreate, user=Depends(current_user)):
     require_admin(user)
     with db_session() as session:
         if session.scalar(select(Tag).where(Tag.slug == data.slug)):
-            raise HTTPException(409, "标签 slug 已存在")
+            raise HTTPException(409, "Tag slug already exists")
         tag = Tag(**data.model_dump(), is_system=False)
         session.add(tag)
         try:
             session.flush()
         except IntegrityError:
-            raise HTTPException(409, "标签 slug 已存在") from None
+            raise HTTPException(409, "Tag slug already exists") from None
         return next(item for item in load_tags(session) if item["id"] == tag.id)
 
 
@@ -74,12 +74,12 @@ def update_tag(tag_id: str, data: TagPatch, user=Depends(current_user)):
     with db_session() as session:
         tag = session.get(Tag, tag_id)
         if not tag:
-            raise HTTPException(404, "标签不存在")
+            raise HTTPException(404, "Tag not found")
         updates = data.model_dump(exclude_unset=True)
         if any(value is None for value in updates.values()):
-            raise HTTPException(422, "标签字段不能设为 null")
+            raise HTTPException(422, "Tag fields cannot be null")
         if tag.is_system and any(key in updates for key in ("aliases", "base_weight", "blocked")):
-            raise HTTPException(422, "系统标签的别名、权重和屏蔽状态不可修改")
+            raise HTTPException(422, "System tag aliases, weights, and blocked status cannot be changed")
         for key, value in updates.items():
             setattr(tag, key, value)
         session.flush()
@@ -91,11 +91,11 @@ def update_feedback(event_id: str, data: FeedbackInput, user=Depends(current_use
     require_editor(user)
     with db_session() as session:
         if not session.get(Event, event_id):
-            raise HTTPException(404, "事件不存在")
+            raise HTTPException(404, "Event not found")
         if data.value == 0:
             session.execute(delete(EventFeedback).where(EventFeedback.user_id == user.id, EventFeedback.event_id == event_id))
         else:
-            # 唯一键 upsert 让重复提交/并发改票始终只保留一票，不信任客户端用户 ID。
+            # Unique-key upserts retain one vote across repeated submissions and concurrent edits; never trust a client-provided user ID.
             statement = insert(EventFeedback).values(
                 user_id=user.id, event_id=event_id, value=data.value, created_at=now(), updated_at=now()
             ).on_conflict_do_update(
@@ -112,7 +112,7 @@ def update_event_tags(event_id: str, data: EventTagsInput, user=Depends(current_
     require_editor(user)
     with db_session() as session:
         if not session.get(Event, event_id):
-            raise HTTPException(404, "事件不存在")
+            raise HTTPException(404, "Event not found")
         try:
             set_event_tags(session, event_id, data.tag_ids)
         except ValueError as exc:

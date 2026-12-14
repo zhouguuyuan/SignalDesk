@@ -1,4 +1,4 @@
-"""小内存登录保护：不连接生产库，不使用真实成员密码。"""
+"""Memory-bounded login protection: no production database or real member passwords."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import BoundedSemaphore, Event
@@ -73,7 +73,7 @@ def test_parallel_logins_only_run_one_hash(monkeypatch, fake_database):
 
 def test_unexpected_verify_failure_releases_slot(monkeypatch, fake_database):
     def fail(*args):
-        raise RuntimeError("固定测试错误")
+        raise RuntimeError("Fixture error")
     monkeypatch.setattr(auth, "passwords", SimpleNamespace(verify=fail))
     with pytest.raises(RuntimeError):
         auth.login(auth.Login(username="fixture", password="fixture"), fake_database, Response())

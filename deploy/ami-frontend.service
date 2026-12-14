@@ -1,5 +1,5 @@
 [Unit]
-Description=AMI 私有工作台前端
+Description=SignalDesk private workspace frontend
 After=network.target ami-api.service
 Wants=ami-api.service
 StartLimitIntervalSec=300

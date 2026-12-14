@@ -35,7 +35,7 @@ def test_scheduler_uses_current_due_round_without_backfill(postgres, monkeypatch
         session.add(
             Source(
                 id=source_id,
-                name="调度测试来源",
+                name="Scheduler test source",
                 kind="rss",
                 url="https://example.org/scheduler",
                 interval_seconds=9000,
@@ -44,7 +44,7 @@ def test_scheduler_uses_current_due_round_without_backfill(postgres, monkeypatch
         session.add(
             Source(
                 id=disabled_id,
-                name="禁用调度测试来源",
+                name="Disabled scheduler test source",
                 kind="rss",
                 url="https://example.org/disabled",
                 enabled=False,
@@ -77,7 +77,7 @@ def test_scheduler_uses_current_due_round_without_backfill(postgres, monkeypatch
 
     clock["seconds"] = 45000
     scheduler._enqueue_due_sources(now_seconds=clock["seconds"])
-    assert len(_source_jobs(source_id)) == 2  # 上一轮仍 queued，不能跨窗重复排队。
+    assert len(_source_jobs(source_id)) == 2  # The previous job is still queued, so do not enqueue it again across windows.
     with db_session() as session:
         session.scalar(select(Job).where(Job.idempotency_key == f"collect:{source_id}:2")).status = "succeeded"
     scheduler._enqueue_due_sources(now_seconds=clock["seconds"])

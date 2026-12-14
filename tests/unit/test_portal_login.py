@@ -1,4 +1,4 @@
-"""通知登录页和固定适配路由；真实账号会话另由注册集成测试验证。"""
+"""Notification sign-in page and fixed adapter routes; real account sessions are checked by registration integration tests."""
 from types import SimpleNamespace
 
 import pytest

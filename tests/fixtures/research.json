@@ -1,9 +1,9 @@
 {
-  "fixture": "固定测试夹具；不是真实研究数据",
+  "fixture": "Deterministic test fixture; not real research data",
   "event_id": "event-fixture",
-  "summary": "测试报告",
-  "sources": [{"id": "source-1", "url": "https://example.com/report", "title": "测试来源", "excerpt": "测试数字为 42，来源只用于单元测试。", "kind": "web"}],
-  "confirmed_facts": [{"id": "fact-1", "text": "测试数字为 42", "source_ids": ["source-1"], "quotes": {"source-1": "测试数字为 42"}, "status": "confirmed"}],
+  "summary": "Test report",
+  "sources": [{"id": "source-1", "url": "https://example.com/report", "title": "Test source", "excerpt": "The test number is 42; this source is only for unit tests.", "kind": "web"}],
+  "confirmed_facts": [{"id": "fact-1", "text": "The test number is 42", "source_ids": ["source-1"], "quotes": {"source-1": "The test number is 42"}, "status": "confirmed"}],
   "unconfirmed_claims": [],
   "timeline": [],
   "technical_analysis": {},

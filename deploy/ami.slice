@@ -1,5 +1,5 @@
 [Unit]
-Description=AMI 专属资源预算，不包含原公共站点
+Description=SignalDesk resource budget, excluding the existing public site
 
 [Slice]
 CPUQuota=75%

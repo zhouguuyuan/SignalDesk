@@ -1,6 +1,6 @@
-"""基于可选自托管 SearXNG 的免费搜索适配器。
+"""Free search adapter for optional self-hosted SearXNG.
 
-搜索结果是不可信的候选链接；只有后续受控抓取到的正文才能成为研究证据。
+Search results are untrusted candidate links; only text obtained through a subsequent controlled fetch can become research evidence.
 """
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ from backend.settings import get_settings
 
 
 def _configured_endpoint(base_url: str) -> tuple[str, str, bool]:
-    """返回搜索地址、严格主机白名单和是否应绕过代理。"""
+    """Return the search endpoint, strict host allowlist, and whether the proxy should be bypassed."""
     parts = urlsplit(base_url)
     if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
-        raise ValueError("搜索服务地址无效")
+        raise ValueError("Invalid search service URL")
     host = parts.hostname.rstrip(".").lower()
     private = False
     try:
@@ -35,7 +35,7 @@ def _configured_endpoint(base_url: str) -> tuple[str, str, bool]:
                 }
                 private = bool(addresses) and any(not PublicHttpClient._is_public_ip(address) for address in addresses)
             except (OSError, ValueError):
-                # 最终 DNS 安全校验仍由 PublicHttpClient 执行。
+                # PublicHttpClient still performs the final DNS safety check.
                 private = False
     path = parts.path.rstrip("/")
     if not path or path == "/search":
@@ -47,18 +47,18 @@ def _configured_endpoint(base_url: str) -> tuple[str, str, bool]:
 
 
 async def free_search(query: str, *, max_results: int = 5, topic: str = "general") -> list[dict]:
-    """查询可选的自托管 SearXNG；未配置时返回空候选而非失败。
+    """Query optional self-hosted SearXNG; without configuration, return no candidates rather than an error.
 
-    该函数不读取或发送任何供应商 API key。私有搜索服务只有在明确配置
-    ``search_base_url`` 时才允许访问，并且不会通过通用外部代理访问。
+    This function never reads or sends provider API keys. Access a private search service only when
+    ``search_base_url`` is explicitly configured, and never route it through a general external proxy.
     """
     query = query.strip()
     if not query:
-        raise ValueError("搜索词不能为空")
+        raise ValueError("Search terms must not be empty")
     if not 1 <= max_results <= 10:
-        raise ValueError("max_results 必须在 1 到 10 之间")
+        raise ValueError("max_results must be between 1 and 10")
     if topic not in {"general", "news", "finance"}:
-        raise ValueError("不支持的搜索主题")
+        raise ValueError("Unsupported search topic")
 
     settings = get_settings()
     base_url = str(getattr(settings, "search_base_url", "") or "").strip()
@@ -87,9 +87,9 @@ async def free_search(query: str, *, max_results: int = 5, topic: str = "general
     try:
         payload = json.loads(response.text)
     except json.JSONDecodeError as exc:
-        raise HttpFetchError("搜索服务返回的 JSON 无法解析") from exc
+        raise HttpFetchError("Cannot parse JSON returned by the search service") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("results", []), list):
-        raise HttpFetchError("搜索服务响应格式错误")
+        raise HttpFetchError("Invalid search service response format")
 
     results: list[dict] = []
     for item in payload.get("results", [])[:max_results]:
@@ -109,5 +109,5 @@ async def free_search(query: str, *, max_results: int = 5, topic: str = "general
     return results
 
 
-# 保留旧调用名的兼容入口，但只指向上面的免费可选实现。
+# Retain the legacy call name as a compatibility entry point to the free optional implementation above.
 tavily_search = free_search

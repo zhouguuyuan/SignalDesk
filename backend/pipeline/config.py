@@ -1,4 +1,4 @@
-"""实例配置的唯一读取入口；服务端秘密和公开配置一次原子保存。"""
+"""Single entry point for instance configuration; server secrets and public configuration are saved atomically together."""
 from __future__ import annotations
 
 import json
@@ -43,7 +43,7 @@ class ModelRoute(StrictModel):
         if value:
             parsed = urlsplit(value)
             if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise ValueError("模型地址须为不含凭据/查询参数的 HTTP(S) 地址")
+                raise ValueError("Model endpoints must be HTTP(S) URLs without credentials or query parameters")
             return value.rstrip("/")
         return value
 
@@ -51,20 +51,20 @@ class ModelRoute(StrictModel):
     @classmethod
     def valid_ref(cls, value):
         if value and not re.fullmatch(r"[a-z0-9_-]{1,80}", value):
-            raise ValueError("密钥引用只能含小写字母、数字、下划线和连字符")
+            raise ValueError("Key references may contain only lowercase letters, digits, underscores, and hyphens")
         return value
 
 
-# 2026-11-30 核对官方价格；用峰时、缓存未命中价格预留，不伪造缓存优惠。
+# Official pricing checked on 2026-11-30; reserve at peak, cache-miss rates without assuming cache discounts.
 # https://api-docs.deepseek.com/quick_start/pricing/
 PRESETS = [
     {"id": "deepseek", "name": "DeepSeek Flash", "verified_at": "2026-11-30",
      "pricing_url": "https://api-docs.deepseek.com/quick_start/pricing/",
      "route": {"base_url": "https://api.deepseek.com", "model": "deepseek-flash", "mode": "metered",
                "input_price": .3, "output_price": 1.2, "json_schema": False, "thinking": False}},
-    {"id": "custom", "name": "自定义 OpenAI-compatible", "verified_at": None,
+    {"id": "custom", "name": "Custom OpenAI-compatible", "verified_at": None,
      "route": {"base_url": "", "model": "", "mode": "metered", "json_schema": False}},
-    {"id": "gateway", "name": "已有本机计划网关", "verified_at": None,
+    {"id": "gateway", "name": "Existing local plan gateway", "verified_at": None,
      "route": {"base_url": "http://127.0.0.1:8000/v1", "model": "", "mode": "gateway_plan", "json_schema": False}},
 ]
 
@@ -80,7 +80,7 @@ AI_MAJOR_CATEGORIES = (
 
 class TopicConfig(StrictModel):
     id: str = Field(default="ai", pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")
-    name: str = Field(default="AI 科技", min_length=1, max_length=100)
+    name: str = Field(default="AI technology", min_length=1, max_length=100)
     selection_strategy: Literal["ai_major", "keywords"] = "ai_major"
     include: list[str] = Field(default_factory=list, max_length=100)
     exclude: list[str] = Field(default_factory=list, max_length=100)
@@ -104,13 +104,13 @@ class TopicConfig(StrictModel):
     @classmethod
     def valid_terms(cls, values):
         if any(not isinstance(v, str) or not v.strip() or len(v) > 100 for v in values):
-            raise ValueError("主题词/类别/标签必须为 1–100 字符")
+            raise ValueError("Topic terms, categories, and tags must contain 1–100 characters")
         return list(dict.fromkeys(v.strip() for v in values))
 
     @model_validator(mode="after")
     def valid_categories(self):
         if self.selection_strategy == "ai_major" and any(category not in AI_MAJOR_CATEGORIES for category in self.categories):
-            raise ValueError("AI 重大事件类别不受支持")
+            raise ValueError("Unsupported major AI event category")
         return self
 
 
@@ -144,13 +144,13 @@ class PipelineConfig(StrictModel):
     @model_validator(mode="after")
     def valid_dependencies(self):
         if self.stages.video and "video-compose" not in self.installed_plugins:
-            raise ValueError("请先安装视频合成插件")
+            raise ValueError("Install the video composition plugin first")
         if self.stages.preview and not self.stages.ppt:
-            raise ValueError("PPT 预览需要启用 PPT 输出")
+            raise ValueError("Slide previews require slide output to be enabled")
         if self.stages.video and (not self.stages.ppt or not self.stages.preview):
-            raise ValueError("视频需要 PPT 页面与预览输出")
+            raise ValueError("Video requires rendered slides and preview output")
         if any(len(v) > 8000 for v in self.prompts.values()):
-            raise ValueError("附加提示词不能超过 8000 字")
+            raise ValueError("Additional prompts must not exceed 8000 characters")
         return self
 
 
@@ -175,9 +175,9 @@ def _read_store(legacy_settings=None) -> dict | None:
     if not path.exists():
         return None
     if path.is_symlink() or path.stat().st_mode & 0o077:
-        raise ValueError("实例配置须为仅所有者可读写的普通文件（0600）")
+        raise ValueError("Instance configuration must be a regular file accessible only to its owner (0600)")
     if path.stat().st_size > 2 * 1024 * 1024:
-        raise ValueError("实例配置超过大小限制")
+        raise ValueError("Instance configuration exceeds the size limit")
     data = json.loads(path.read_text(encoding="utf-8"))
     PipelineConfig.model_validate(data["config"])
     return data
@@ -231,7 +231,7 @@ def get_pipeline_config(legacy_settings=None) -> PipelineConfig:
         if store:
             return PipelineConfig.model_validate(store["config"])
     settings = legacy_settings or get_settings()
-    # 旧部署只做读取映射，不创建实例文件或改变已有调度/计费模式。
+    # Map legacy deployments on read only; do not create instance files or change existing scheduling or billing modes.
     return PipelineConfig(default_route=ModelRoute(base_url=settings.llm_base_url, model=settings.llm_model,
         mode=settings.llm_mode, input_price=_legacy_price(settings.llm_input_per_million_usd),
         output_price=_legacy_price(settings.llm_output_per_million_usd), json_schema=True),
@@ -253,11 +253,11 @@ def save_pipeline_config(config: PipelineConfig, secrets: dict[str, str | None],
         store = _read_store()
         current = get_pipeline_config()
         if current.revision != expected_revision:
-            raise FileExistsError("配置已被其他管理员更新，请刷新后合并")
+            raise FileExistsError("Another administrator updated the configuration; refresh and merge your changes")
         stored_secrets = dict((store or {}).get("secrets", {}))
         for name, value in secrets.items():
             if not re.fullmatch(r"[a-z0-9_-]{1,80}", name) or (value is not None and len(value) > 8192):
-                raise ValueError("密钥引用或长度无效")
+                raise ValueError("Invalid key reference or length")
             if value is None:
                 stored_secrets.pop(name, None)
             elif value:
@@ -276,7 +276,7 @@ def snapshot_run_spec() -> dict:
 
 
 def resolve_route(task: str, *, legacy_settings=None, enforce_billing: bool = True) -> tuple[SimpleNamespace, dict]:
-    """选中路由后仍交给原 LLM 客户端预留预算和记录未知账单。"""
+    """After route selection, the existing LLM client still reserves budget and records unknown billing outcomes."""
     settings = legacy_settings or get_settings()
     with _LOCK:
         store = _read_store(settings)
@@ -285,7 +285,7 @@ def resolve_route(task: str, *, legacy_settings=None, enforce_billing: bool = Tr
     if store:
         if task == "embedding" and "embedding" not in config.routes:
             from backend.contracts import NotConfigured
-            raise NotConfigured("Embedding 为可选能力，请单独配置 embedding 路由")
+            raise NotConfigured("Embeddings are optional; configure a separate embedding route")
         run = CURRENT_RUN.get() or {}
         routing = run.get("routing") or {}
         if routing:
@@ -308,7 +308,7 @@ def resolve_route(task: str, *, legacy_settings=None, enforce_billing: bool = Tr
                       llm_api_key=store.get("secrets", {}).get(route["key_ref"], "") if route.get("key_ref") else settings.llm_api_key)
         if enforce_billing and not config.billing_consent:
             from backend.contracts import NotConfigured
-            raise NotConfigured("请先在流水线设置确认 API 日预算；尚未发送请求")
+            raise NotConfigured("Confirm the daily API budget in pipeline settings first; no request has been sent")
         details = {"provider": route.get("provider", "openai_compatible"), "model": route.get("model", ""),
                    "embedding_model": route.get("model", "") if task == "embedding" else "",
                    "json_schema": route.get("json_schema", False), "thinking": route.get("thinking"),

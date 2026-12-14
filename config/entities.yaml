@@ -1,4 +1,4 @@
-# 归并和内容标注使用的明确实体词；不用于凭空生成事实。
+# Explicit entity terms used for clustering and content labeling; never used to invent facts.
 entities:
   - name: OpenAI
     aliases: [openai, GPT, ChatGPT, Sora]
@@ -14,9 +14,9 @@ entities:
     aliases: [GitHub Copilot, GitHub Models]
   - name: DeepSeek
     aliases: [DeepSeek, DeepSeek-V3, DeepSeek-R1]
-  - name: 阿里通义
-    aliases: [通义千问, Qwen, 阿里云通义]
-  - name: 百度文心
-    aliases: [文心一言, ERNIE, 百度智能云]
-  - name: 腾讯混元
-    aliases: [混元, Tencent Hunyuan]
+  - name: Alibaba Qwen
+    aliases: [阿里通义, 通义千问, Qwen, 阿里云通义]
+  - name: Baidu ERNIE
+    aliases: [百度文心, 文心一言, ERNIE, 百度智能云]
+  - name: Tencent Hunyuan
+    aliases: [腾讯混元, 混元, Tencent Hunyuan]

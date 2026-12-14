@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""示例 narration command 插件：只调整措辞，不增加事实、数字或来源。"""
+"""Example narration command plugin: change wording only, never facts, numbers, or sources."""
 from __future__ import annotations
 
 import json
@@ -9,10 +9,10 @@ import sys
 def main() -> None:
     payload = json.load(sys.stdin)
     plan = payload["plan"]
-    # 示例只做同义词替换；实际事实边界仍由宿主 validate_plan_against_report 强制校验。
+    # This example substitutes a synonym only; the host still enforces factual boundaries through validate_plan_against_report.
     for variant in plan.get("variants", {}).values():
         for scene in variant.get("scenes", []):
-            scene["narration"] = str(scene.get("narration", "")).replace("但是", "不过")
+            scene["narration"] = str(scene.get("narration", "")).replace("However,", "Still,")
     json.dump({"plan": plan}, sys.stdout, ensure_ascii=False)
 
 

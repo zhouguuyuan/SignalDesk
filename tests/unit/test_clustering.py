@@ -1,3 +1,4 @@
+# Deliberate multilingual input coverage; product copy and test descriptions are English.
 from datetime import datetime, timezone
 
 import pytest
@@ -43,7 +44,7 @@ async def test_bilingual_entity_candidate_can_use_gateway_without_embeddings(mon
     from backend.contracts import NotConfigured
     calls = []
     async def no_embedding(text):
-        raise NotConfigured("本机网关无向量接口")
+        raise NotConfigured("The local gateway has no embedding endpoint")
     async def semantic(task, system, payload, schema=None):
         calls.append(payload)
         return {"same_event": True, "event_id": "bilingual"}

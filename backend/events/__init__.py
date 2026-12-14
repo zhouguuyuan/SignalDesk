@@ -1,4 +1,4 @@
-"""来源结果到事件的集成。"""
+"""Integration of source results into events."""
 
 from .cluster import choose_event
 from .service import collect_and_ingest, seed_sources

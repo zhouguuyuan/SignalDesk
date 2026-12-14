@@ -1,4 +1,4 @@
-"""编辑部 API；所有业务数据来自 PostgreSQL，不提供默认演示数据。"""
+"""Editorial API; all business data comes from PostgreSQL, without default demo records."""
 
 import json
 import os
@@ -68,7 +68,7 @@ def row(obj):
 
 @app.exception_handler(OperationalError)
 async def database_error(request, exc):
-    return JSONResponse(status_code=503, content={"detail": "数据库不可用，请检查 PostgreSQL 服务与迁移"})
+    return JSONResponse(status_code=503, content={"detail": "Database unavailable; check the PostgreSQL service and migrations"})
 
 
 @app.exception_handler(NotConfigured)
@@ -109,7 +109,7 @@ def events(
     user=Depends(current_user),
 ):
     if page < 1 or not 1 <= limit <= 100 or len(q) > 300:
-        raise HTTPException(422, "分页或搜索参数无效")
+        raise HTTPException(422, "Invalid pagination or search parameters")
     conditions = []
     if not include_all:
         from backend.scoring.ranker import load_scoring_config
@@ -159,7 +159,7 @@ def events(
             "first_seen_at": (Event.first_seen_at.desc(),),
         }
         if sort not in orders:
-            raise HTTPException(422, "不支持的排序方式")
+            raise HTTPException(422, "Unsupported sort order")
         found = session.scalars(base.order_by(*orders[sort], Event.first_seen_at.desc(), Event.id)
             .offset((page - 1) * limit).limit(limit)).all()
         ids = [event.id for event in found]
@@ -174,7 +174,7 @@ def events(
 def get_event(session, event_id):
     event = session.get(Event, event_id)
     if not event:
-        raise HTTPException(404, "事件不存在")
+        raise HTTPException(404, "Event not found")
     return event
 
 
@@ -252,11 +252,11 @@ def selection_snapshot(event):
 def claim_event(session, event_id, user_id):
     event = session.scalar(select(Event).where(Event.id == event_id).with_for_update())
     if not event:
-        raise HTTPException(404, "事件不存在")
+        raise HTTPException(404, "Event not found")
     if event.owner_id and event.owner_id != user_id:
-        raise HTTPException(409, "该事件已由其他成员认领")
+        raise HTTPException(409, "Another member has already claimed this event")
     if event.status == "published":
-        raise HTTPException(409, "该事件已发布，请查看现有制作工程")
+        raise HTTPException(409, "This event is already published; see the existing production project")
     event.owner_id = user_id
     if event.status not in ("researching", "producing", "ready"):
         event.status = "claimed"
@@ -297,9 +297,9 @@ def decision(event_id: str, data: Decision, user=Depends(current_user)):
     with db_session() as session:
         event = session.scalar(select(Event).where(Event.id == event_id).with_for_update())
         if not event:
-            raise HTTPException(404, "事件不存在")
+            raise HTTPException(404, "Event not found")
         if event.owner_id:
-            raise HTTPException(409, "已认领事件不能直接归档，请在制作工程中处理")
+            raise HTTPException(409, "Claimed events cannot be archived directly; manage them in the production project")
         event.status = "observing" if data.action == "observe" else "archived"
         return {"status": event.status}
 
@@ -343,10 +343,10 @@ def retry_job(job_id: str, user=Depends(current_user)):
     with db_session() as session:
         job = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
         if not job:
-            raise HTTPException(404, "任务不存在")
+            raise HTTPException(404, "Task not found")
         if job.status not in ("failed", "blocked"):
-            raise HTTPException(409, "仅失败或配置阻塞的任务允许手工重试")
-        # 通知发生网络歧义后由人明确重试，不进行无条件自动重发。
+            raise HTTPException(409, "Only failed or configuration-blocked tasks can be retried manually")
+        # After an ambiguous notification network outcome, require an explicit human retry rather than unconditional automatic resending.
         job.status = "queued"
         job.attempts = 0
         job.error = None
@@ -357,16 +357,16 @@ def retry_job(job_id: str, user=Depends(current_user)):
 def project_plan(session, project_id, expected_version):
     project = session.scalar(select(ContentProject).where(ContentProject.id == project_id).with_for_update())
     if not project:
-        raise HTTPException(404, "内容工程不存在")
+        raise HTTPException(404, "Content project not found")
     if project.current_version != expected_version:
-        raise HTTPException(409, "内容已被更新，请刷新后重新编辑")
+        raise HTTPException(409, "Content has been updated; refresh before editing again")
     plan = session.scalar(
         select(ContentPlanVersion).where(
             ContentPlanVersion.project_id == project_id, ContentPlanVersion.version == expected_version
         )
     )
     if not plan:
-        raise HTTPException(409, "内容计划尚未生成")
+        raise HTTPException(409, "The content plan has not been generated yet")
     return project, plan
 
 
@@ -378,13 +378,13 @@ def validate_plan(plan, report):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if plan.event_id != report.event_id:
-        raise HTTPException(422, "内容计划与研究事件不匹配")
+        raise HTTPException(422, "The content plan does not match the researched event")
     source_ids = {s.id for s in report.sources}
     fact_ids = {f.id for f in report.confirmed_facts}
     for variant in plan.variants.values():
         for scene in variant.scenes:
             if not set(scene.source_ids) <= source_ids or not set(scene.fact_ids) <= fact_ids:
-                raise HTTPException(422, "分镜引用了报告外的来源或未经确认的事实")
+                raise HTTPException(422, "The scene references sources outside the report or unconfirmed facts")
 
 
 class PlanEdit(BaseModel):
@@ -399,7 +399,7 @@ def edit_plan(project_id: str, data: PlanEdit, user=Depends(current_user)):
         project, previous = project_plan(session, project_id, data.expected_version)
         report = session.get(ResearchReportRecord, project.report_id)
         if data.plan.report_id != project.report_id or data.plan.event_id != project.event_id:
-            raise HTTPException(422, "不得通过编辑切换研究报告或事件")
+            raise HTTPException(422, "Editing must not switch the research report or event")
         validate_plan(data.plan, ResearchReport.model_validate(report.data))
         version = project.current_version + 1
         session.add(
@@ -437,7 +437,7 @@ def render(project_id: str, data: RenderInput, user=Depends(current_user)):
         project, plan = project_plan(session, project_id, data.expected_version)
         baseline = snapshot_run_spec()
         spec = data.run_spec.model_dump() if data.run_spec else baseline.copy()
-        # 编辑成员可选输出与风格，但不能借运行快照设置外发地址或密钥路由。
+        # Editors may choose outputs and style but cannot use run snapshots to set outbound endpoints or key routes.
         spec["routing"] = baseline["routing"]
         spec["revision"] = baseline["revision"]
         if data.audio_media_id:
@@ -476,13 +476,13 @@ def validate_run_spec(raw):
     spec = RunSpec.model_validate(raw)
     current = get_pipeline_config()
     if not any(getattr(spec.stages, key) for key in ("ppt", "scripts", "subtitles", "bundle", "tts", "video")):
-        raise HTTPException(422, "请至少选择一种输出")
+        raise HTTPException(422, "Select at least one output")
     if spec.stages.video and "video-compose" not in current.installed_plugins:
-        raise HTTPException(422, "视频插件尚未安装")
+        raise HTTPException(422, "The video plugin is not installed")
     if spec.stages.preview and not spec.stages.ppt:
-        raise HTTPException(422, "预览需要 PPT 输出")
+        raise HTTPException(422, "Previews require slide output")
     if spec.stages.video and not (spec.stages.ppt and spec.stages.preview):
-        raise HTTPException(422, "视频需要 PPT 页面输出")
+        raise HTTPException(422, "Video requires rendered slide output")
 
 
 @app.post("/api/projects/{project_id}/regenerate")
@@ -496,7 +496,7 @@ def regenerate(project_id: str, data: Regenerate, user=Depends(current_user)):
             "user_id": user.id,
             "run_spec": project.run_spec or snapshot_run_spec(),
         }
-        # 同一输入版本上的分镜重生成唯一，避免连点付费；新指令须先等待或显式重试。
+        # Deduplicate scene regeneration for the same input version to prevent repeated clicks from incurring charges; a new instruction must wait or be explicitly retried.
         job = enqueue(
             session,
             "regenerate",
@@ -511,7 +511,7 @@ def safe_storage_path(raw):
     root = get_settings().storage_dir.resolve()
     path = Path(raw).resolve()
     if not path.is_relative_to(root) or path == root:
-        raise HTTPException(403, "文件路径不在存储目录内")
+        raise HTTPException(403, "File path is outside the storage directory")
     return path
 
 
@@ -520,10 +520,10 @@ def download(artifact_id: str, user=Depends(current_user)):
     with db_session() as session:
         artifact = session.get(Artifact, artifact_id)
         if not artifact:
-            raise HTTPException(404, "产物不存在")
+            raise HTTPException(404, "Artifact not found")
         path = safe_storage_path(artifact.path)
         if not path.is_file():
-            raise HTTPException(410, "产物文件缺失，请重新渲染")
+            raise HTTPException(410, "Artifact file is missing; render again")
         return FileResponse(
             path,
             media_type=artifact.media_type,
@@ -537,10 +537,10 @@ def preview_artifact(artifact_id: str, user=Depends(current_user)):
     with db_session() as session:
         artifact = session.get(Artifact, artifact_id)
         if not artifact or artifact.media_type != "image/png":
-            raise HTTPException(404, "预览图片不存在")
+            raise HTTPException(404, "Preview image not found")
         path = safe_storage_path(artifact.path)
         if not path.is_file():
-            raise HTTPException(410, "预览文件缺失，请重新渲染")
+            raise HTTPException(410, "Preview file is missing; render again")
         return FileResponse(
             path,
             media_type="image/png",
@@ -573,14 +573,14 @@ def create_source(data: SourceCreate, user=Depends(current_user)):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if not adapter.can_create:
-        raise HTTPException(422, "该采集类型只能使用受信任的种子来源")
+        raise HTTPException(422, "This collector type accepts only trusted seed sources")
     try:
         url = PublicHttpClient.validate_url(data.url, allow_http=data.allow_http, resolve=False)
     except UnsafeUrl as exc:
         raise HTTPException(422, str(exc)) from None
     with db_session() as session:
         if session.scalar(select(Source.id).where(Source.url == url)):
-            raise HTTPException(409, "该来源地址已存在")
+            raise HTTPException(409, "This source URL already exists")
         source = Source(id="custom-" + uuid4().hex[:16], name=data.name, url=url, kind=adapter.kind,
                         official=data.official, interval_seconds=data.interval_seconds,
                         options={"allow_http": data.allow_http})
@@ -600,7 +600,7 @@ def edit_source(source_id: str, data: SourceEdit, user=Depends(current_user)):
     with db_session() as session:
         source = session.get(Source, source_id)
         if not source:
-            raise HTTPException(404, "来源不存在")
+            raise HTTPException(404, "Source not found")
         for key, value in data.model_dump(exclude_none=True).items():
             setattr(source, key, value)
         return row(source)
@@ -612,7 +612,7 @@ def collect_source(source_id: str, user=Depends(current_user)):
     with db_session() as session:
         source = session.get(Source, source_id)
         if not source:
-            raise HTTPException(404, "来源不存在")
+            raise HTTPException(404, "Source not found")
         job = enqueue(session, "collect", {"source_id": source_id}, f"manual-collect:{source_id}:{uuid4()}")
         return {"job_id": job.id, "status": job.status}
 
@@ -681,22 +681,22 @@ def settings(user=Depends(current_user)):
                 "configured": bool(connection_ready and billing_ready and all(task_models.values())),
                 "model": ", ".join(dict.fromkeys(model for model in task_models.values() if model)),
                 "tasks": task_models,
-                "message": "既有网关额度：每次调用前核实候选不含 PAYG；此处配置就绪不等于真实推理通过" if gateway_mode else "需密钥、有效价格和正数预算",
+                "message": "Existing gateway quota: verify that candidates exclude PAYG before every call. Configured status here does not establish successful inference" if gateway_mode else "Requires a key, valid pricing, and a positive budget",
             },
             "embedding": {
                 "configured": bool(not gateway_mode and connection_ready and billing_ready and embedding_model),
                 "model": embedding_model if not gateway_mode else None,
-                "message": "网关未提供 Embedding；当前实体候选＋跨语种复核，不冒充已向量化" if gateway_mode else "需要 Embedding 模型、密钥、有效价格和正数预算",
+                "message": "The gateway does not provide embeddings. Entity candidates and cross-language checks are used without claiming vectorization" if gateway_mode else "Requires an embedding model, key, valid pricing, and a positive budget",
             },
-            "search": {"configured": True, "mode": "source_first", "expanded_search": bool(getattr(cfg, "search_base_url", "")), "message": "已有正文优先；可选私有 SearXNG，不依赖 Tavily"},
+            "search": {"configured": True, "mode": "source_first", "expanded_search": bool(getattr(cfg, "search_base_url", "")), "message": "Use available source text first; private SearXNG is optional and Tavily is not required"},
             "ntfy": {"configured": bool(getattr(cfg, "ntfy_url", "") and notification_links_ready),
                      "web_url": getattr(cfg, "ntfy_public_url", ""),
-                     "message": "主通知渠道；网页可读、已启用后台推送与真机送达须分别验证"},
+                     "message": "Primary notification channel; verify web readability, enabled background push, and actual device delivery separately"},
             "feishu": {
-                "configured": bool(cfg.feishu_app_id and cfg.feishu_app_secret and cfg.feishu_chat_id), "message": "可选兼容，不是制作前置条件"
+                "configured": bool(cfg.feishu_app_id and cfg.feishu_app_secret and cfg.feishu_chat_id), "message": "Optional integration; not a production prerequisite"
             },
-            "x": {"configured": False, "message": "收费 X API 未授权，保持禁用"},
-            "asr": {"configured": bool(cfg.asr_base_url and cfg.asr_model and urlsplit(cfg.asr_base_url).hostname in ("127.0.0.1", "localhost", "::1")), "message": "仅允许自有本地 ASR；未配置则只提供字幕草稿"},
+            "x": {"configured": False, "message": "Paid X API access is not authorized and remains disabled"},
+            "asr": {"configured": bool(cfg.asr_base_url and cfg.asr_model and urlsplit(cfg.asr_base_url).hostname in ("127.0.0.1", "localhost", "::1")), "message": "Only an owned local ASR service is allowed; without configuration, only subtitle drafts are provided"},
         },
     }
 
@@ -722,7 +722,7 @@ def edit_scoring(data: WeightEdit, user=Depends(current_user)):
         or any(not 0 <= v <= 1 for v in data.weights.values())
         or abs(sum(data.weights.values()) - 1) > 1e-6
     ):
-        raise HTTPException(422, "七项权重必须非负且总和为 1")
+        raise HTTPException(422, "All seven weights must be nonnegative and sum to 1")
     path = ROOT / "config/scoring.yaml"
     cfg = yaml.safe_load(path.read_text()) if path.exists() else {}
     cfg["weights"] = data.weights
@@ -767,15 +767,15 @@ class PublicationInput(BaseModel):
 def create_publication(data: PublicationInput, user=Depends(current_user)):
     require_editor(user)
     if data.published_at.tzinfo is None:
-        raise HTTPException(422, "发布时间须包含时区")
+        raise HTTPException(422, "Publication time must include a timezone")
     with db_session() as session:
         external_id = data.external_id.strip() if data.external_id else None
         if external_id:
-            # 同平台外部视频 ID 的重复提交串行化，不删除已有历史记录。
+            # Serialize duplicate submissions for the same platform video ID without deleting existing history.
             session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"publication:{data.platform}:{external_id}"})
         event = session.scalar(select(Event).where(Event.id == data.event_id).with_for_update())
         if not event:
-            raise HTTPException(404, "事件不存在")
+            raise HTTPException(404, "Event not found")
         duplicate = select(Publication).where(Publication.platform == data.platform)
         if external_id:
             duplicate = duplicate.where(Publication.external_id == external_id)
@@ -784,11 +784,11 @@ def create_publication(data: PublicationInput, user=Depends(current_user)):
         existing = session.scalar(duplicate.order_by(Publication.published_at).limit(1))
         if existing:
             if existing.event_id != event.id:
-                raise HTTPException(409, "该平台视频已关联其他事件")
+                raise HTTPException(409, "This platform video is already linked to another event")
             return row(existing)
         project = session.scalar(select(ContentProject).where(ContentProject.event_id == event.id))
         if not project or not project.current_version:
-            raise HTTPException(409, "请先完成内容计划，再记录发布")
+            raise HTTPException(409, "Complete the content plan before recording publication")
         plan = session.scalar(
             select(ContentPlanVersion).where(
                 ContentPlanVersion.project_id == project.id,
@@ -796,7 +796,7 @@ def create_publication(data: PublicationInput, user=Depends(current_user)):
             )
         )
         report = session.get(ResearchReportRecord, plan.data["report_id"])
-        # 使用选题决策时的特征，不使用发布时或后来更新的热度，避免反馈中的前视偏差。
+        # Use features observed at story selection, not popularity at publication or later updates, to avoid look-ahead bias in feedback.
         snap = report.selection_snapshot if report else {}
         pub = Publication(
             **{**data.model_dump(), "external_id": external_id},
@@ -806,7 +806,7 @@ def create_publication(data: PublicationInput, user=Depends(current_user)):
                 "score": None,
                 "factors": {},
                 "event_type": event.event_type,
-                "unknown_reason": "没有选题时快照",
+                "unknown_reason": "No snapshot from story selection",
             },
         )
         session.add(pub)
@@ -853,13 +853,13 @@ def add_metrics(publication_id: str, data: MetricInput, user=Depends(current_use
     require_editor(user)
     values = data.model_dump(exclude={"recorded_at"})
     if all(v is None for k, v in values.items() if k != "window"):
-        raise HTTPException(422, "至少填写一项真实指标")
+        raise HTTPException(422, "Provide at least one actual metric")
     if data.recorded_at is not None and data.recorded_at.tzinfo is None:
-        raise HTTPException(422, "指标观测时间须包含时区")
+        raise HTTPException(422, "Metric observation time must include a timezone")
     with db_session() as session:
         publication = session.scalar(select(Publication).where(Publication.id == publication_id).with_for_update())
         if not publication:
-            raise HTTPException(404, "发布记录不存在")
+            raise HTTPException(404, "Publication record not found")
         query = select(PerformanceMetric).where(PerformanceMetric.publication_id == publication_id, PerformanceMetric.window == data.window)
         if data.recorded_at is not None:
             query = query.where(PerformanceMetric.recorded_at == data.recorded_at)
@@ -867,7 +867,7 @@ def add_metrics(publication_id: str, data: MetricInput, user=Depends(current_use
         if existing and all(getattr(existing, key) == value for key, value in values.items()):
             return row(existing)
         if existing and data.recorded_at is not None:
-            raise HTTPException(409, "相同观测时间已有不同指标，请核对时间或数据")
+            raise HTTPException(409, "Different metrics already exist for this observation time; check the time or data")
         metric = PerformanceMetric(publication_id=publication_id, **values, **({"recorded_at": data.recorded_at} if data.recorded_at is not None else {}))
         session.add(metric)
         session.flush()
@@ -891,7 +891,7 @@ async def upload_media(event_id: str, file: UploadFile = File(...), user=Depends
         get_event(session, event_id)
         project = session.scalar(select(ContentProject).where(ContentProject.event_id == event_id))
         if not project or not project.current_version:
-            raise HTTPException(409, "请先完成内容计划，再上传录制")
+            raise HTTPException(409, "Complete the content plan before uploading a recording")
         plan_version_id = session.scalar(
             select(ContentPlanVersion.id).where(
                 ContentPlanVersion.project_id == project.id,
@@ -899,10 +899,10 @@ async def upload_media(event_id: str, file: UploadFile = File(...), user=Depends
             )
         )
         if not plan_version_id:
-            raise HTTPException(409, "内容计划版本不存在")
+            raise HTTPException(409, "Content plan version not found")
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".mp4", ".mov", ".webm", ".mp3", ".wav", ".m4a", ".ogg"}:
-        raise HTTPException(422, "仅接受录制视频或音频文件")
+        raise HTTPException(422, "Only recorded video or audio files are accepted")
     media_id = str(uuid4())
     root = get_settings().storage_dir / "media" / media_id
     root.mkdir(parents=True, exist_ok=False)
@@ -913,10 +913,10 @@ async def upload_media(event_id: str, file: UploadFile = File(...), user=Depends
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > 500 * 1024 * 1024:
-                    raise HTTPException(413, "录制文件不能超过 500 MiB")
+                    raise HTTPException(413, "Recording files must not exceed 500 MiB")
                 f.write(chunk)
         if not size:
-            raise HTTPException(422, "录制文件为空")
+            raise HTTPException(422, "The recording file is empty")
         (root / "metadata.json").write_text(
             json.dumps(
                 {
@@ -944,13 +944,13 @@ def align(media_id: str, user=Depends(current_user)):
 
         UUID(media_id)
     except ValueError:
-        raise HTTPException(422, "录制 ID 无效")
+        raise HTTPException(422, "Invalid recording ID")
     metadata = safe_storage_path(get_settings().storage_dir / "media" / media_id / "metadata.json")
     if not metadata.is_file():
-        raise HTTPException(404, "录制文件不存在")
+        raise HTTPException(404, "Recording file not found")
     data = json.loads(metadata.read_text())
     if not data.get("plan_version_id"):
-        raise HTTPException(409, "录制未关联内容版本，请重新上传；原文件仍保留")
+        raise HTTPException(409, "The recording is not linked to a content version; upload again. The original file is retained")
     with db_session() as session:
         job = enqueue(
             session,

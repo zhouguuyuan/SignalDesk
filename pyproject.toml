@@ -1,7 +1,7 @@
 [project]
 name = "signaldesk"
 version = "0.1.0"
-description = "AI 科技情报与内容生产工作台"
+description = "AI technology intelligence and content production workspace"
 license = "MIT"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"

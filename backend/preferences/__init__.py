@@ -1,4 +1,4 @@
-"""共享标签分类与团队兴趣偏好。"""
+"""Shared tag classification and team interest preferences."""
 
 from .service import (
     classify,

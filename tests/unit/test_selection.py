@@ -1,4 +1,5 @@
-"""固定选题夹具，不代表真实发布，不访问外部服务。"""
+# Deliberate multilingual input coverage; product copy and test descriptions are English.
+"""Synthetic multilingual selection fixtures; no actual release claims or external service calls."""
 import pytest
 
 from backend.scoring.ranker import score_event

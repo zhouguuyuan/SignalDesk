@@ -11,19 +11,19 @@ test.use({
   ...(proxy ? { proxy: { server: proxy } } : {}),
 });
 
-test('私有 PWA 清单带会话加载，原生页面和匿名保护不变', async ({ page, request, context }) => {
+test('The private PWA manifest loads with the session while native pages and anonymous protection stay intact', async ({ page, request, context }) => {
   test.skip(!process.env.SIGNALDESK_E2E_BASE_URL || !ntfyUrl || !accessKey,
-    '需显式设置 SIGNALDESK_E2E_BASE_URL、SIGNALDESK_E2E_NTFY_URL 和 SIGNALDESK_ACCESS_KEY');
+    'Set SIGNALDESK_E2E_BASE_URL, SIGNALDESK_E2E_NTFY_URL, and SIGNALDESK_ACCESS_KEY explicitly');
   const output = process.env.AMI_KEY_EVIDENCE;
-  test.skip(!output, '需显式设置证据目录');
+  test.skip(!output, 'Set an evidence directory explicitly');
   test.setTimeout(60_000);
   const origin = ntfyUrl;
   expect((await request.get(origin + '/manifest.webmanifest', { maxRedirects: 0 })).status()).toBe(302);
   expect((await request.get(origin + '/signaldesk', { maxRedirects: 0 })).status()).toBe(302);
   await page.goto(origin + '/_key');
   await expect(page.locator('input')).toHaveCount(1);
-  await page.getByLabel('访问密钥').fill(accessKey!);
-  await page.getByRole('button', { name: '进入通知中心' }).click();
+  await page.getByLabel('Access key').fill(accessKey!);
+  await page.getByRole('button', { name: 'Open notification center' }).click();
   await page.waitForURL('**/signaldesk');
   await expect(page.getByText('signaldesk', { exact: true }).first()).toBeVisible();
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('crossorigin', 'use-credentials');

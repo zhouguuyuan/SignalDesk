@@ -15,7 +15,7 @@ PLAN = '22222222-2222-2222-2222-222222222222'
 def detail(status='failed', kind='plan', event_id=EVENT):
     return {'event': {'id': EVENT, 'status': 'ready'}, 'project': {'id': 'project'},
             'jobs': [{'id': PLAN, 'kind': kind, 'event_id': event_id,
-                      'status': status, 'attempts': 1, 'error': '测试失败'}],
+                      'status': status, 'attempts': 1, 'error': 'Test failure'}],
             'artifacts': [{'id': 'bundle', 'kind': 'bundle', 'stale': False}]}
 
 
@@ -23,12 +23,12 @@ def bundle_bytes():
     data = io.BytesIO()
     with ZipFile(data, 'w') as archive:
         for name in ('presentation/landscape.pptx', 'presentation/portrait.pptx', 'sources.md'):
-            archive.writestr(name, '测试夹具，不是真实产物')
+            archive.writestr(name, 'Test fixture, not a real artifact')
         for variant in ('60s', '90s', '5min'):
-            archive.writestr(f'script/{variant}.md', '测试脚本')
+            archive.writestr(f'script/{variant}.md', 'Test script')
         for variant in ('60s', '5min'):
             for ratio in ('landscape', 'portrait'):
-                archive.writestr(f'variants/{variant}/presentation/{ratio}.pptx', '测试PPT')
+                archive.writestr(f'variants/{variant}/presentation/{ratio}.pptx', 'Test PPT')
     return data.getvalue()
 
 
@@ -51,7 +51,7 @@ def test_resume_does_not_retry_active_or_completed_plan(status):
 def test_resume_refuses_wrong_kind_or_event(kind, event_id):
     with httpx.Client(base_url='https://example.test', transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json=detail(kind=kind, event_id=event_id)))) as client:
-        with pytest.raises(RuntimeError, match='当前事件'):
+        with pytest.raises(RuntimeError, match='plan task for the current event'):
             smoke.resume_plan(client, {'event_id': EVENT}, PLAN, {}, lambda: None)
 
 

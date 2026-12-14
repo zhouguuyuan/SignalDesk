@@ -1,4 +1,4 @@
-"""检查生成的 PPTX 几何与可编辑文本，并用 LibreOffice 转成实际 PDF。"""
+"""Check generated PPTX geometry and editable text, then convert it to an actual PDF with LibreOffice."""
 import argparse
 import json
 from pathlib import Path
@@ -28,17 +28,17 @@ def verify(path:Path,out:Path):
                 x,y,cx,cy=(int(off.get('x')),int(off.get('y')),int(ext.get('cx')),int(ext.get('cy')))
                 if min(x,y)<-2000 or x+cx>width+2000 or y+cy>height+2000:
                     problems.append({'slide':name,'box':[x,y,cx,cy],'page':[width,height]})
-        assert len(slides)>=2 and editable>0,'PPT 必须包含真实场景和可编辑文本'
+        assert len(slides)>=2 and editable>0,'Slides must contain actual scenes and editable text'
     executable=shutil.which('libreoffice')
     if not executable:
-        raise SystemExit('未安装 LibreOffice，未完成实际打开/转换检查')
+        raise SystemExit('LibreOffice is not installed; actual open/conversion checks were not performed')
     with tempfile.TemporaryDirectory(prefix='signaldesk-lo-') as profile:
         result=subprocess.run([executable,'-env:UserInstallation='+Path(profile).as_uri(),'--headless',
             '--convert-to','pdf','--outdir',str(out),str(path)],capture_output=True,text=True,timeout=120)
         if result.returncode:
             raise RuntimeError(result.stderr[-500:])
     pdf=out/(path.stem+'.pdf')
-    assert pdf.is_file() and pdf.stat().st_size>0,'LibreOffice 未生成实际 PDF'
+    assert pdf.is_file() and pdf.stat().st_size>0,'LibreOffice did not generate an actual PDF'
     return {'pptx':path.name,'slides':len(slides),'editable_text_runs':editable,'overflow':problems,'pdf':str(pdf)}
 
 def main():

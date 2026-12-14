@@ -1,4 +1,4 @@
-"""最小插件 registry 与 JSON/stdin 命令协议。"""
+"""Minimal plugin registry and JSON/stdin command protocol."""
 from __future__ import annotations
 
 import base64
@@ -43,15 +43,15 @@ class PluginSpec:
     def from_mapping(cls, value: dict[str, Any]) -> "PluginSpec":
         plugin_id = str(value.get("id") or "").strip()
         if not plugin_id or plugin_id in {"builtin", ".."}:
-            raise ValueError("插件 id 无效或保留")
+            raise ValueError("Invalid or reserved plugin ID")
         command = value.get("command")
         if isinstance(command, str):
-            # manifest 必须显式给出 argv；字符串不会经 shell 解释。
+            # The manifest must explicitly provide argv; strings are never interpreted through a shell.
             command = (command,)
         elif isinstance(command, list) and all(isinstance(x, str) and x for x in command):
             command = tuple(command)
         elif command is not None:
-            raise ValueError(f"插件 {plugin_id} 的 command 必须是字符串或 argv 数组")
+            raise ValueError(f"Plugin {plugin_id} command must be a string or argv array")
         return cls(
             id=plugin_id,
             name=str(value.get("name") or plugin_id),
@@ -65,13 +65,13 @@ class PluginSpec:
 
 
 def load_plugin_manifest() -> dict[str, PluginSpec]:
-    """读取管理员 manifest；未配置时返回空 registry，不读取任意 UI 输入路径。"""
+    """Read the administrator manifest; return an empty registry when unconfigured, never arbitrary UI-provided paths."""
     path_value = os.environ.get(_MANIFEST_ENV, "").strip()
     if not path_value:
         return {}
     path = Path(path_value).expanduser()
     if not path.is_file():
-        raise NotConfigured(f"插件 manifest 不存在: {path}")
+        raise NotConfigured(f"Plugin manifest not found: {path}")
     try:
         text = path.read_text(encoding="utf-8")
         try:
@@ -81,30 +81,30 @@ def load_plugin_manifest() -> dict[str, PluginSpec]:
                 import yaml
                 raw = yaml.safe_load(text)
             except Exception as exc:
-                raise NotConfigured("插件 manifest 不是有效 JSON/YAML") from exc
+                raise NotConfigured("Plugin manifest is not valid JSON/YAML") from exc
     except OSError as exc:
-        raise NotConfigured("插件 manifest 不是有效 JSON/YAML") from exc
+        raise NotConfigured("Plugin manifest is not valid JSON/YAML") from exc
     entries = raw.get("plugins", raw) if isinstance(raw, dict) else raw
     if not isinstance(entries, list):
-        raise ValueError("插件 manifest 必须是 plugins 数组")
+        raise ValueError("Plugin manifest must contain a plugins array")
     result: dict[str, PluginSpec] = {}
     for entry in entries:
         if not isinstance(entry, dict):
-            raise ValueError("插件 manifest 条目必须是对象")
+            raise ValueError("Plugin manifest entries must be objects")
         spec = PluginSpec.from_mapping(entry)
         if spec.id in result:
-            raise ValueError(f"插件 id 重复: {spec.id}")
+            raise ValueError(f"Duplicate plugin ID: {spec.id}")
         result[spec.id] = spec
     return result
 
 
 def list_plugins() -> list[dict[str, Any]]:
-    """仅返回前端可见元信息，不泄露 command、URL 或 token_ref。"""
-    # video-compose 随源码捆绑，只启用本地可信实现，不从插件市场下载代码。
+    """Return only public frontend metadata, without exposing command, URL, or token_ref."""
+    # video-compose is bundled with the source and enables only a trusted local implementation, without downloading marketplace code.
     seen = {"builtin", "video-compose"}
     result = [
-        {"id": "builtin", "name": "SignalDesk 内置插件", "version": "1", "capabilities": ["ppt", "narration"]},
-        {"id": "video-compose", "name": "PPT+口播合成视频", "title": "PPT+口播合成视频", "version": "bundled", "capabilities": ["video"]},
+        {"id": "builtin", "name": "SignalDesk built-in plugins", "version": "1", "capabilities": ["ppt", "narration"]},
+        {"id": "video-compose", "name": "Slides and narration to video", "title": "Slides and narration to video", "version": "bundled", "capabilities": ["video"]},
     ]
     for spec in load_plugin_manifest().values():
         if spec.id in seen:
@@ -116,31 +116,31 @@ def list_plugins() -> list[dict[str, Any]]:
 
 def _spec(plugin_id: str, capability: str) -> PluginSpec:
     if plugin_id == "builtin":
-        return PluginSpec("builtin", "SignalDesk 内置渲染器", "1", (capability,))
+        return PluginSpec("builtin", "SignalDesk built-in renderer", "1", (capability,))
     spec = load_plugin_manifest().get(plugin_id)
     if spec is None or capability not in spec.capabilities:
-        raise NotConfigured(f"插件 {plugin_id!r} 未登记 capability={capability!r}")
+        raise NotConfigured(f"Plugin {plugin_id!r} has no registered capability={capability!r}")
     return spec
 
 
 def _checked_files(payload: Any, root: Path) -> list[dict[str, Any]]:
     files = payload.get("files") if isinstance(payload, dict) else None
     if not isinstance(files, list):
-        raise ValueError("插件输出缺少 files")
+        raise ValueError("Plugin output is missing files")
     root = root.resolve()
     checked: list[dict[str, Any]] = []
     for item in files:
         if not isinstance(item, dict) or not isinstance(item.get("path"), str):
-            raise ValueError("插件文件项无效")
+            raise ValueError("Invalid plugin file entry")
         raw_path = Path(item["path"])
         path = raw_path if raw_path.is_absolute() else root / raw_path
         if path.is_symlink():
-            raise ValueError("插件不得声明符号链接文件")
+            raise ValueError("Plugins must not declare symlink files")
         path = path.resolve()
         if path != root and root not in path.parents:
-            raise ValueError("插件输出越过导出目录")
+            raise ValueError("Plugin output escapes the export directory")
         if not path.is_file():
-            raise ValueError("插件声明了不存在或符号链接文件")
+            raise ValueError("The plugin declared a missing file or symlink")
         checked.append({
             "kind": str(item.get("kind") or path.stem),
             "path": str(path),
@@ -166,9 +166,9 @@ def _terminate_process(process: subprocess.Popen[bytes]) -> None:
 
 
 def _run_command(spec: PluginSpec, payload: dict[str, Any], *, timeout: int = 120) -> dict[str, Any]:
-    """执行可信 manifest command；输出写临时文件并在运行中限制大小。"""
+    """Execute a trusted manifest command; stream output to a temporary file with size limits enforced during execution."""
     if not spec.command:
-        raise NotConfigured(f"插件 {spec.id} 未配置 command")
+        raise NotConfigured(f"Plugin {spec.id} has no configured command")
     encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     with tempfile.TemporaryDirectory(prefix="signaldesk-plugin-") as cwd:
         stdin_file = tempfile.NamedTemporaryFile(prefix="stdin-", dir=cwd, delete=False)
@@ -189,17 +189,17 @@ def _run_command(spec: PluginSpec, payload: dict[str, Any], *, timeout: int = 12
             while process.poll() is None:
                 if time.monotonic() > deadline:
                     _terminate_process(process)
-                    raise RuntimeError(f"插件 {spec.id} 超时")
+                    raise RuntimeError(f"Plugin {spec.id} timed out")
                 if os.path.getsize(stdout_file.name) > _PLUGIN_OUTPUT_LIMIT or os.path.getsize(stderr_file.name) > _PLUGIN_OUTPUT_LIMIT:
                     _terminate_process(process)
-                    raise RuntimeError(f"插件 {spec.id} 输出超过 4 MiB 限制")
+                    raise RuntimeError(f"Plugin {spec.id} output exceeds the 4 MiB limit")
                 time.sleep(0.05)
             if os.path.getsize(stdout_file.name) > _PLUGIN_OUTPUT_LIMIT or os.path.getsize(stderr_file.name) > _PLUGIN_OUTPUT_LIMIT:
-                raise RuntimeError(f"插件 {spec.id} 输出超过 4 MiB 限制")
+                raise RuntimeError(f"Plugin {spec.id} output exceeds the 4 MiB limit")
             stdout = Path(stdout_file.name).read_bytes().decode("utf-8")
             stderr = Path(stderr_file.name).read_bytes().decode("utf-8", errors="replace")
         except FileNotFoundError as exc:
-            raise NotConfigured(f"插件命令不可用: {spec.command[0]}") from exc
+            raise NotConfigured(f"Plugin command unavailable: {spec.command[0]}") from exc
         finally:
             for handle in (stdin_file, stdout_file, stderr_file):
                 try:
@@ -208,13 +208,13 @@ def _run_command(spec: PluginSpec, payload: dict[str, Any], *, timeout: int = 12
                     pass
     if process.returncode:
         detail = stderr.strip()[-1000:]
-        raise RuntimeError(f"插件 {spec.id} 失败 ({process.returncode}): {detail}")
+        raise RuntimeError(f"Plugin {spec.id} failed ({process.returncode}): {detail}")
     try:
         value = json.loads(stdout)
     except json.JSONDecodeError as exc:
-        raise ValueError(f"插件 {spec.id} 未返回 JSON") from exc
+        raise ValueError(f"Plugin {spec.id} did not return JSON") from exc
     if not isinstance(value, dict):
-        raise ValueError(f"插件 {spec.id} 返回值必须是对象")
+        raise ValueError(f"Plugin {spec.id} must return an object")
     return value
 
 
@@ -231,31 +231,31 @@ _PPTX_DOWNLOAD_LIMIT = 64 * 1024 * 1024
 def _same_origin_url(base: str, reference: str, *, key: str) -> str:
     base_parts = urlsplit(base)
     if base_parts.scheme not in {"http", "https"} or not base_parts.hostname or base_parts.username or base_parts.password:
-        raise ValueError("插件 URL 必须是无凭据的 HTTP(S) 地址")
+        raise ValueError("Plugin URLs must be HTTP(S) addresses without credentials")
     if not isinstance(reference, str) or not reference.strip():
-        raise ValueError("Presenton 响应缺少下载 URL")
+        raise ValueError("Presenton response is missing a download URL")
     reference = reference.strip()
     ref_parts = urlsplit(reference)
     if ref_parts.scheme and ref_parts.scheme not in {"http", "https"}:
-        raise ValueError("Presenton 下载 URL 协议不受支持")
-    # slash 路径只作为固定 host 的远端 URL 路径处理，绝不通过 Path/open 读取本机文件。
+        raise ValueError("Unsupported Presenton download URL scheme")
+    # Treat slash paths only as remote URL paths on the fixed host; never read local files through Path/open.
     if not ref_parts.scheme and len(reference) > 1 and reference[1] == ":":
-        raise ValueError("拒绝将 Presenton 本机路径当作下载地址")
+        raise ValueError("Refusing to use a local Presenton path as a download URL")
     candidate = urljoin(base.rstrip("/") + "/", reference)
     parts = urlsplit(candidate)
     if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password or parts.fragment:
-        raise ValueError("Presenton 下载 URL 无效")
+        raise ValueError("Invalid Presenton download URL")
     def effective_port(value):
         return value.port or (443 if value.scheme == "https" else 80)
     if parts.scheme != base_parts.scheme or parts.hostname.lower() != base_parts.hostname.lower() or effective_port(parts) != effective_port(base_parts):
-        raise ValueError("Presenton 下载地址必须保持配置的固定 origin")
+        raise ValueError("Presenton download URLs must retain the configured fixed origin")
     return candidate
 
 
 def _read_limited(response, limit: int) -> bytes:
     declared = response.headers.get("Content-Length")
     if declared and int(declared) > limit:
-        raise RuntimeError("Presenton 响应超过大小限制")
+        raise RuntimeError("Presenton response exceeds the size limit")
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -264,7 +264,7 @@ def _read_limited(response, limit: int) -> bytes:
             break
         total += len(chunk)
         if total > limit:
-            raise RuntimeError("Presenton 响应超过大小限制")
+            raise RuntimeError("Presenton response exceeds the size limit")
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -279,21 +279,21 @@ def _download_presenton_pptx(base_url: str, reference: str, key: str, target: Pa
                 total = 0
                 declared = response.headers.get("Content-Length")
                 if declared and int(declared) > _PPTX_DOWNLOAD_LIMIT:
-                    raise RuntimeError("Presenton PPTX 超过大小限制")
+                    raise RuntimeError("Presenton PPTX exceeds the size limit")
                 while True:
                     chunk = response.read(64 * 1024)
                     if not chunk:
                         break
                     total += len(chunk)
                     if total > _PPTX_DOWNLOAD_LIMIT:
-                        raise RuntimeError("Presenton PPTX 超过大小限制")
+                        raise RuntimeError("Presenton PPTX exceeds the size limit")
                     output.write(chunk)
     except urllib.error.HTTPError as exc:
         if 300 <= exc.code < 400:
-            raise RuntimeError("拒绝 Presenton 重定向下载") from exc
-        raise RuntimeError(f"Presenton PPTX 下载失败: HTTP {exc.code}") from exc
+            raise RuntimeError("Presenton download redirects are rejected") from exc
+        raise RuntimeError(f"Presenton PPTX download failed: HTTP {exc.code}") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"Presenton PPTX 下载失败: {exc}") from exc
+        raise RuntimeError(f"Presenton PPTX download failed: {exc}") from exc
 
 
 def _presenton_reference(payload: Any) -> tuple[str, str] | None:
@@ -330,26 +330,26 @@ def render_presentation(plugin_id: str, plan: ContentPlan, report: ResearchRepor
                 payload = json.loads(_read_limited(response, _HTTP_RESPONSE_LIMIT))
         except urllib.error.HTTPError as exc:
             if 300 <= exc.code < 400:
-                raise RuntimeError("拒绝 Presenton API 重定向") from exc
-            raise RuntimeError(f"Presenton 插件调用失败: HTTP {exc.code}") from exc
+                raise RuntimeError("Presenton API redirects are rejected") from exc
+            raise RuntimeError(f"Presenton plugin call failed: HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise RuntimeError(f"Presenton 插件调用失败: {exc}") from exc
+            raise RuntimeError(f"Presenton plugin call failed: {exc}") from exc
         target = out / "presentation" / "presenton.pptx"
         reference = _presenton_reference(payload)
         if reference:
             key, value = reference
             _download_presenton_pptx(spec.url, value, key, target)
         else:
-            # 兼容旧 fixture，但真实 Presenton 优先返回 pptx_path/download URL。
+            # Support legacy fixtures; actual Presenton responses prefer pptx_path/download URLs.
             data = payload.get("pptx_base64") if isinstance(payload, dict) else None
             if not isinstance(data, str):
-                raise ValueError("Presenton 响应缺少 pptx_path 或下载 URL")
+                raise ValueError("Presenton response is missing pptx_path or a download URL")
             try:
                 decoded = base64.b64decode(data, validate=True)
             except (ValueError, binascii.Error) as exc:
-                raise ValueError("Presenton pptx_base64 无效") from exc
+                raise ValueError("Invalid Presenton pptx_base64") from exc
             if len(decoded) > _PPTX_DOWNLOAD_LIMIT:
-                raise RuntimeError("Presenton PPTX 超过大小限制")
+                raise RuntimeError("Presenton PPTX exceeds the size limit")
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("xb") as output:
                 output.write(decoded)
@@ -360,10 +360,10 @@ def render_presentation(plugin_id: str, plan: ContentPlan, report: ResearchRepor
 
 def rewrite_narration(plugin_id: str, plan: ContentPlan, report: ResearchReport, instruction: str) -> ContentPlan:
     if plugin_id == "builtin":
-        raise NotConfigured("builtin narration 由宿主 LLM 调用，不接受命令插件协议")
+        raise NotConfigured("builtin narration is invoked through the host LLM, not the command plugin protocol")
     spec = _spec(plugin_id, "narration")
     if not spec.command:
-        raise NotConfigured("narration 插件必须是 command 插件")
+        raise NotConfigured("narration plugins must be command plugins")
     validate_plan_against_report(plan, report)
     payload = _run_command(spec, {"operation": "rewrite_narration", "plan": plan.model_dump(mode="json"), "report": report.model_dump(mode="json"), "instruction": instruction}, timeout=60)
     candidate = payload.get("plan", payload)
@@ -371,7 +371,7 @@ def rewrite_narration(plugin_id: str, plan: ContentPlan, report: ResearchReport,
     for name in plan.variants:
         old, new = plan.variants[name].scenes, updated.variants[name].scenes
         if [s.id for s in old] != [s.id for s in new] or [s.duration_seconds for s in old] != [s.duration_seconds for s in new]:
-            raise ValueError("narration 插件不得修改 scene id 或时长")
+            raise ValueError("narration plugins must not change scene IDs or durations")
     from backend.pipeline.narration import validate_narration_change
     return validate_narration_change(plan, updated, report)
 
@@ -379,12 +379,12 @@ def rewrite_narration(plugin_id: str, plan: ContentPlan, report: ResearchReport,
 def synthesize_audio(plugin_id: str, plan: ContentPlan, report: ResearchReport, out: Path, variant: str = "90s") -> dict[str, Any]:
     spec = _spec(plugin_id, "tts")
     if spec.id == "builtin":
-        raise NotConfigured("未配置 TTS；builtin 不冒充声音输出")
+        raise NotConfigured("TTS is not configured; builtin does not fabricate audio output")
     payload = _run_command(spec, {"operation": "synthesize_audio", "plan": plan.model_dump(mode="json"), "report": report.model_dump(mode="json"), "variant": variant, "out": str(out)}, timeout=180)
     files = _checked_files(payload, out)
     audio = next((item for item in files if item["media_type"].startswith("audio/")), None)
     if audio is None:
-        raise ValueError("TTS 插件未返回音频文件")
+        raise ValueError("The TTS plugin did not return an audio file")
     return audio
 
 

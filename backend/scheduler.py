@@ -1,4 +1,4 @@
-"""独立 Scheduler 进程：只创建采集 job，不在调度线程执行网络请求。"""
+"""Independent scheduler process; enqueue collection jobs without network requests in the scheduling thread."""
 from __future__ import annotations
 
 import time
@@ -20,7 +20,7 @@ PENDING_COLLECT_STATUSES = frozenset({"queued", "running", "retry_wait"})
 
 @contextmanager
 def single_instance_lock():
-    """同一存储目录只允许一个 Scheduler 进程；job 唯一键仍由数据库保证。"""
+    """Allow one scheduler process per storage directory; the database still enforces unique job keys."""
     import fcntl
 
     path = Path(get_settings().storage_dir) / "scheduler.lock"
@@ -29,7 +29,7 @@ def single_instance_lock():
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise RuntimeError("已有 SignalDesk Scheduler 实例运行") from exc
+            raise RuntimeError("A SignalDesk scheduler instance is already running") from exc
         yield
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
@@ -39,7 +39,7 @@ def _source_interval(source: Source) -> int:
 
 
 def _source_should_enqueue(source: Source, jobs: list[Job], now_seconds: int) -> bool:
-    """同来源无未结束任务，且距上次排队达到配置间隔时才开始新一轮。"""
+    """Start a new source cycle only when no unfinished task exists and the configured interval since the last enqueue has elapsed."""
     if any(job.status in PENDING_COLLECT_STATUSES for job in jobs):
         return False
 
@@ -54,7 +54,7 @@ def _source_should_enqueue(source: Source, jobs: list[Job], now_seconds: int) ->
 
 
 def _enqueue_due_sources(*, now_seconds: int | None = None) -> None:
-    """按来源实际排队时间排队，网络采集由 worker 负责。"""
+    """Schedule from actual per-source enqueue times; workers handle network collection."""
     try:
         from backend.jobs.queue import enqueue
     except (ImportError, ModuleNotFoundError):
@@ -96,7 +96,7 @@ def create_scheduler() -> BlockingScheduler:
 
 
 def run_scheduler() -> None:
-    """入口：`python -m backend.scheduler`，部署时仅启动一个实例。"""
+    """Entry point: `python -m backend.scheduler`; deploy only one instance."""
     with single_instance_lock():
         scheduler = create_scheduler()
         scheduler.start()

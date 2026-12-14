@@ -1,4 +1,4 @@
-"""单个轻量 Worker；扩容时沿用 PostgreSQL 任务租约，不建立新队列。"""
+"""One lightweight worker; scale using existing PostgreSQL task leases without creating another queue."""
 
 import argparse
 import asyncio
@@ -42,7 +42,7 @@ def event_articles(event_id):
     with db_session() as session:
         event = session.get(Event, event_id)
         if not event:
-            raise ValueError("事件不存在")
+            raise ValueError("Event not found")
         articles = [
             {
                 "id": a.id,
@@ -63,7 +63,7 @@ def event_articles(event_id):
 
 
 def reconcile_render_attempt(final: Path, *, job_id: str, token: int, plan_id: str) -> None:
-    """只清理本任务已落盘但未登记的目录；提交结果未知时宁可保留待恢复。"""
+    """Clean up only unregistered directories written by this task; retain them for recovery when commit status is unknown."""
     marker = final / ".signaldesk-attempt.json"
     if not marker.is_file():
         return
@@ -76,7 +76,7 @@ def reconcile_render_attempt(final: Path, *, job_id: str, token: int, plan_id: s
         if not registered:
             shutil.rmtree(final)
     except Exception:
-        log.warning("渲染目录暂不能确认登记状态，保留待本任务恢复 job=%s attempt=%s", job_id, token)
+        log.warning("Cannot confirm render-directory registration; retained for task recovery job=%s attempt=%s", job_id, token)
 
 
 def cleanup_render_files(stage: Path, final: Path, task: dict, plan_id: str) -> None:
@@ -96,17 +96,17 @@ async def perform(task):
         return await collect_and_ingest(payload["source_id"]), None, None
     if kind in ("notify", "ntfy"):
         if not get_pipeline_config().stages.notify:
-            raise ObsoleteInput("通知阶段已停用，不发送排队通知")
+            raise ObsoleteInput("The notification stage is disabled; queued notifications will not be sent")
         event, articles = event_articles(event_id)
         revision = payload["revision"]
         if event.revision != revision or event.owner_id or event.status in ("archived", "claimed", "researching", "producing", "ready", "published"):
-            raise ObsoleteInput("通知已过期或选题已被认领/结束，不发送旧事件")
+            raise ObsoleteInput("The notification is stale or the story is claimed/finished; the old event will not be sent")
         from backend.scoring.selection import assess_selection, notification_allowed
 
         selection = assess_selection(event.title, event.summary)
         scored = {"score": event.score, "coverage": event.score_coverage, "factors": event.factors}
         if not notification_allowed(selection, scored, event.credibility):
-            raise ObsoleteInput("当前 AI 主题/重大价值或通知证据不足，不发送旧通知")
+            raise ObsoleteInput("Current AI-topic significance or notification evidence is insufficient; the old notification will not be sent")
         from backend.models import EventTag
         from backend.preferences.service import classify, event_summaries, load_tags, set_event_tags
 
@@ -115,7 +115,7 @@ async def perform(task):
                 set_event_tags(session, event_id, classify(event.title, event.summary, load_tags(session)))
             interest = event_summaries(session, [event_id])[event_id]
         if not interest["interest_allowed"]:
-            raise ObsoleteInput("团队兴趣已变化，不发送旧通知：" + interest["interest_reason"])
+            raise ObsoleteInput("Team interests changed; the old notification will not be sent:" + interest["interest_reason"])
         channel = "ntfy" if kind == "ntfy" else get_settings().notification_channel
         if channel == "feishu":
             from backend.notifications.feishu import notify
@@ -130,7 +130,7 @@ async def perform(task):
                 revision,
             )
         else:
-            raise NotConfigured("notification_channel 仅支持 ntfy 或显式选择的 feishu")
+            raise NotConfigured("notification_channel supports only ntfy or explicitly selected feishu")
 
         def applied(session, job):
             current = session.get(Event, event_id)
@@ -140,20 +140,20 @@ async def perform(task):
         return result, applied, None
     if kind == "research":
         if not spec.stages.research:
-            raise ObsoleteInput("此工作流未启用研究阶段")
+            raise ObsoleteInput("The research stage is disabled for this workflow")
         from backend.research.workflows import build_report
 
         event, articles = event_articles(event_id)
         revision = payload["event_revision"]
         if event.revision != revision:
-            raise ObsoleteInput("事件已有新进展，请对最新版本重新启动研究")
+            raise ObsoleteInput("The event has new developments; restart research for the latest version")
         report = await build_report(event_id, event.title, articles, event_type=event.event_type)
         report = ResearchReport.model_validate(report)
 
         def applied(session, job):
             event = session.scalar(select(Event).where(Event.id == event_id).with_for_update())
             if event.revision != revision:
-                raise ObsoleteInput("研究期间事件更新，拒绝覆盖最新事件")
+                raise ObsoleteInput("The event changed during research; the latest event will not be overwritten")
             version = (
                 session.scalar(
                     select(func.max(ResearchReportRecord.version)).where(
@@ -187,13 +187,13 @@ async def perform(task):
         return {"confirmed_facts": len(report.confirmed_facts), "sources": len(report.sources)}, applied, None
     if kind == "plan":
         if not spec.stages.plan:
-            raise ObsoleteInput("此工作流未启用内容计划")
+            raise ObsoleteInput("Content planning is disabled for this workflow")
         from backend.content.planner import build_plan
 
         with db_session() as session:
             record = session.get(ResearchReportRecord, payload["report_id"])
             if not record:
-                raise ValueError("研究报告不存在")
+                raise ValueError("Research report not found")
             report = ResearchReport.model_validate(record.data)
         plan = ContentPlan.model_validate(await build_plan(report, record.id))
         if spec.stages.narration:
@@ -212,7 +212,7 @@ async def perform(task):
                 select(ContentProject).where(ContentProject.event_id == event_id).with_for_update()
             )
             if not project or project.report_id != record.id:
-                raise ObsoleteInput("报告已更新，旧内容计划不再适用")
+                raise ObsoleteInput("The report was updated; the old content plan is no longer applicable")
             version = project.current_version + 1
             snapshot = ContentPlanVersion(
                 project_id=project.id, version=version, data=plan.model_dump(mode="json")
@@ -229,11 +229,11 @@ async def perform(task):
         with db_session() as session:
             snapshot = session.get(ContentPlanVersion, payload["plan_version_id"])
             if not snapshot:
-                raise ValueError("内容版本不存在")
+                raise ValueError("Content version not found")
             if kind == "render":
                 project = session.get(ContentProject, snapshot.project_id)
                 if not project or project.current_version != snapshot.version:
-                    raise ObsoleteInput("计划已更新，旧渲染不再执行")
+                    raise ObsoleteInput("The plan was updated; the old render will not run")
             plan = ContentPlan.model_validate(snapshot.data)
             record = session.get(ResearchReportRecord, plan.report_id)
             report = ResearchReport.model_validate(record.data)
@@ -260,7 +260,7 @@ async def perform(task):
                     select(ContentProject).where(ContentProject.id == snapshot.project_id).with_for_update()
                 )
                 if project.current_version != payload["expected_version"]:
-                    raise ObsoleteInput("内容已被其他成员更新，请刷新后重新生成")
+                    raise ObsoleteInput("Another member updated the content; refresh before regenerating")
                 version = project.current_version + 1
                 new = ContentPlanVersion(
                     project_id=project.id,
@@ -272,7 +272,7 @@ async def perform(task):
                 session.flush()
                 project.current_version = version
                 project.run_spec = payload.get("run_spec") or project.run_spec
-                # 独立口播重写只产生新计划，不隐式重跑 PPT 或其他模型。
+                # Independent narration rewriting creates a new plan only, without implicitly rerunning slides or other models.
                 if kind == "regenerate" and any(getattr(spec.stages, key) for key in ("ppt", "scripts", "subtitles", "bundle", "tts", "video")):
                     queue.enqueue(session, "render", {"plan_version_id": new.id, "run_spec": payload.get("run_spec")},
                                   f"render:{new.id}:config:{spec.revision}", event_id)
@@ -291,9 +291,9 @@ async def perform(task):
         try:
             if payload.get("run_spec"):
                 if spec.stages.video and "video-compose" not in get_pipeline_config().installed_plugins:
-                    raise NotConfigured("视频插件已卸载；请修改工作流或重新安装")
+                    raise NotConfigured("The video plugin is uninstalled; change the workflow or reinstall it")
                 if spec.stages.video and not spec.audio_media_id and not spec.stages.tts:
-                    raise NotConfigured("视频需要上传音频或显式启用 TTS；不会运行已关闭的配音阶段")
+                    raise NotConfigured("Video requires uploaded audio or explicitly enabled TTS; a disabled narration-audio stage will not run")
                 outputs = [key for key in ("ppt", "scripts", "subtitles", "preview", "bundle", "video") if getattr(spec.stages, key)]
                 if spec.stages.tts:
                     outputs.append("audio")
@@ -303,7 +303,7 @@ async def perform(task):
                     metadata = json.loads((media_root / "metadata.json").read_text())
                     media_path = Path(metadata["path"]).resolve()
                     if metadata.get("event_id") != event_id or not media_path.is_relative_to(media_root.resolve()) or not media_path.is_file():
-                        raise ValueError("音频必须来自当前事件的合法上传")
+                        raise ValueError("Audio must come from a valid upload for the current event")
                     options["audio_path"] = str(media_path)
                 files = await export_bundle(plan, report, stage, options=options)
             else:
@@ -313,7 +313,7 @@ async def perform(task):
             for item in files:
                 path = Path(item["path"]).resolve()
                 if not path.is_relative_to(stage) or not path.is_file() or item["kind"] in seen:
-                    raise ValueError("导出器返回非法路径、重复产物或文件缺失")
+                    raise ValueError("The exporter returned an invalid path, duplicate artifacts, or missing files")
                 seen.add(item["kind"])
             final = attempt_root / f"attempt-{task['attempt_token']}"
             (stage / ".signaldesk-attempt.json").write_text(json.dumps({
@@ -325,9 +325,9 @@ async def perform(task):
                     select(ContentProject).where(ContentProject.id == snapshot.project_id).with_for_update()
                 )
                 if project.current_version != snapshot.version:
-                    raise ObsoleteInput("计划已更新，旧渲染结果不登记为当前产物")
+                    raise ObsoleteInput("The plan was updated; old render results will not be registered as current artifacts")
                 if final.exists():
-                    raise RuntimeError("目标产物目录已存在，拒绝覆盖")
+                    raise RuntimeError("The target artifact directory already exists and will not be overwritten")
                 final.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(stage, final)
                 for item in files:
@@ -347,7 +347,7 @@ async def perform(task):
 
             return {"files": len(files), "plan_version": snapshot.version, "outputs": outputs}, applied, lambda: cleanup_render_files(stage, final, task, snapshot.id)
         except BaseException:
-            # wait_for 取消也必须回收本次尚未发布的暂存文件。
+            # wait_for cancellation must also reclaim unpublished temporary files from this invocation.
             if stage.exists():
                 shutil.rmtree(stage)
             raise
@@ -362,21 +362,21 @@ async def perform(task):
             or plan_version_id != payload.get("plan_version_id")
             or metadata.get("event_id") != event_id
         ):
-            raise ValueError("录制没有匹配的内容版本，拒绝调用 ASR")
+            raise ValueError("The recording has no matching content version; ASR will not be called")
         with db_session() as session:
             snapshot = session.get(ContentPlanVersion, plan_version_id)
             project = session.get(ContentProject, snapshot.project_id) if snapshot else None
             if not project or project.event_id != event_id:
-                raise ValueError("录制关联的内容版本不存在或事件不匹配")
+                raise ValueError("The linked recording content version is missing or belongs to another event")
         result = await align_recording(Path(metadata["path"]), root)
 
         def applied(session, job):
             snapshot = session.get(ContentPlanVersion, plan_version_id)
             if not snapshot:
-                raise ValueError("录制关联的内容版本已不存在")
+                raise ValueError("The content version linked to the recording no longer exists")
             path = Path(result["path"]).resolve()
             if not path.is_relative_to(root) or not path.is_file():
-                raise ValueError("字幕路径非法")
+                raise ValueError("Invalid subtitle path")
             session.add(
                 Artifact(
                     event_id=event_id,
@@ -389,7 +389,7 @@ async def perform(task):
             )
 
         return {"media_id": payload["media_id"]}, applied, None
-    raise ValueError("未知任务类型：" + kind)
+    raise ValueError("Unknown task type:" + kind)
 
 
 async def run_one(task):
@@ -401,7 +401,7 @@ async def run_one(task):
                 if not queue.heartbeat(task["id"], task["attempt_token"]):
                     return
             except Exception:
-                log.warning("任务租约续期失败，任务 %s", task["id"])
+                log.warning("Task lease renewal failed, task %s", task["id"])
                 return
 
     keeper = threading.Thread(target=renew, daemon=True)
@@ -413,7 +413,7 @@ async def run_one(task):
             event = session.get(Event, task["event_id"]) if task["event_id"] else None
             if event and task["kind"] in ("research", "plan", "render", "regenerate"):
                 if not event.owner_id or event.status in ("archived", "published"):
-                    raise NotConfigured("选题尚未由成员确认认领或已经结束，不能开始制作")
+                    raise NotConfigured("The story is not confirmed and claimed, or is already finished; production cannot start")
             if event and task["kind"] == "research":
                 event.status = "researching"
             elif event and task["kind"] in ("plan", "render", "regenerate"):
@@ -422,17 +422,17 @@ async def run_one(task):
             perform(task), timeout=get_settings().job_timeout_seconds
         )
         queue.finish(task["id"], task["attempt_token"], result, apply)
-        log.info("任务完成 kind=%s id=%s", task["kind"], task["id"])
+        log.info("Task completed kind=%s id=%s", task["kind"], task["id"])
     except queue.StaleAttempt:
-        log.warning("迟到结果已拒收 id=%s", task["id"])
+        log.warning("Stale result rejected id=%s", task["id"])
     except Exception as exc:
         blocked = isinstance(exc, (NotConfigured, BudgetExceeded))
-        # 通知具有外部副作用：发送状态歧义不自动重发，由人查看后决定。
+        # Notifications have external side effects; ambiguous send outcomes require human review, not automatic resending.
         retryable = (
             isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, TimeoutError))
             or (isinstance(exc, HttpFetchError) and getattr(exc, "retryable", False))
         ) and task["kind"] not in ("notify", "ntfy")
-        error = "任务执行超时，未完成" if isinstance(exc, TimeoutError) else str(exc)
+        error = "Task execution timed out without completion" if isinstance(exc, TimeoutError) else str(exc)
         for secret in (
             get_settings().llm_api_key,
             get_settings().feishu_app_secret,
@@ -442,7 +442,7 @@ async def run_one(task):
                 error = error.replace(secret, "[REDACTED]")
         with contextlib.suppress(queue.StaleAttempt):
             queue.fail(task["id"], task["attempt_token"], error, blocked=blocked, retryable=retryable)
-        log.warning("任务未完成 kind=%s id=%s type=%s", task["kind"], task["id"], type(exc).__name__)
+        log.warning("Task incomplete kind=%s id=%s type=%s", task["kind"], task["id"], type(exc).__name__)
     finally:
         stop.set()
         keeper.join(timeout=2)
@@ -465,7 +465,7 @@ async def run(once=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SignalDesk 持久任务 Worker")
+    parser = argparse.ArgumentParser(description="SignalDesk persistent-task worker")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

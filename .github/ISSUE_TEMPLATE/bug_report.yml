@@ -1,5 +1,5 @@
-name: Bug 报告
-description: 反馈一个可复现的问题
+name: Bug report
+description: Report a reproducible problem
 title: "[Bug] "
 labels:
   - bug
@@ -7,27 +7,27 @@ body:
   - type: markdown
     attributes:
       value: |
-        请只提供脱敏后的公开信息，不要在 Issue 中粘贴密码、API Key、Cookie、数据库连接串或私人地址。安全漏洞请通过 SECURITY.md 的私密渠道提交。
+        Share only sanitized public information. Do not post passwords, API keys, cookies, database connection strings, or private addresses. Report vulnerabilities privately through SECURITY.md.
   - type: dropdown
     id: module
     attributes:
-      label: 所属模块
+      label: Component
       options:
-        - 来源 / adapter
-        - 主题策略 / catalog
-        - 趋势雷达 / 事件详情
-        - 工作流 / 设置
-        - 生产看板 / 内容工厂
-        - PPT / 口播 / 音频插件
-        - API / 数据契约
-        - 文档 / 部署 / CI
+        - Sources / adapters
+        - Topic policies / catalog
+        - Trend radar / event details
+        - Workflows / settings
+        - Production board / content studio
+        - Slides / narration / audio plugins
+        - API / data contracts
+        - Documentation / deployment / CI
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
-      label: 复现步骤
-      description: 描述触发问题的操作路径、配置或命令。
+      label: Steps to reproduce
+      description: Describe the steps, configuration, or command that triggers the problem.
       placeholder: |-
         1.
         2.
@@ -37,23 +37,23 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: 预期行为
+      label: Expected behavior
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: 实际表现
-      description: 可附上脱敏后的报错信息或截图。
+      label: Actual behavior
+      description: Include sanitized error messages or screenshots if useful.
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
-      label: 运行环境
+      label: Environment
       placeholder: |-
-        系统 / 部署方式（Docker 或原生）：
-        版本或 Commit：
-        相关命令与输出：
+        System / deployment method (Docker or native):
+        Version or commit:
+        Relevant commands and output:
     validations:
       required: true

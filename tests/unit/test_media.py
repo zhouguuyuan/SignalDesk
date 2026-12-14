@@ -13,9 +13,9 @@ def test_media_path_must_stay_in_storage(tmp_path):
 
 
 def test_asr_segments_must_be_nonempty_and_monotonic():
-    with pytest.raises(ValueError, match="非空"):
+    with pytest.raises(ValueError, match="nonempty"):
         _segments_to_srt([])
-    with pytest.raises(ValueError, match="递增"):
+    with pytest.raises(ValueError, match="increasing"):
         _segments_to_srt([
             {"text": "one", "start": 0, "end": 1},
             {"text": "two", "start": 0.5, "end": 1.5},

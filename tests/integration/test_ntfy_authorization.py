@@ -1,4 +1,4 @@
-"""真实 PostgreSQL + 实际本地 HTTP 通知；不向团队设备外发、不调用推理。"""
+"""Real PostgreSQL and local HTTP notifications; no messages to team devices and no inference calls."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -60,7 +60,7 @@ def test_notify_view_then_three_member_claim(postgres, monkeypatch):
         monkeypatch.setenv('SIGNALDESK_NOTIFICATION_CHANNEL', 'ntfy')
         get_settings.cache_clear()
         with db_session() as session:
-            event = Event(title='OpenAI introduces GPT-7', summary='固定测试夹具，非真实新闻', score=90, score_coverage=.75, credibility='official')
+            event = Event(title='OpenAI introduces GPT-7', summary='Synthetic test fixture, not real news', score=90, score_coverage=.75, credibility='official')
             session.add(event)
             session.flush()
             eid = event.id
@@ -98,7 +98,7 @@ def test_notify_view_then_three_member_claim(postgres, monkeypatch):
 
 def test_unclaimed_research_cannot_consume_models(postgres):
     with db_session() as session:
-        event = Event(title='固定未授权事件，非真实新闻')
+        event = Event(title='Synthetic unauthorized event, not real news')
         session.add(event)
         session.flush()
         job = queue.enqueue(session, 'research', {'event_revision': 1}, f'guard:{event.id}', event.id)

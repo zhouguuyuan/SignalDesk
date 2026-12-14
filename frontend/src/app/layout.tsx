@@ -7,5 +7,5 @@ import { siteConfig } from '@/config/site';
 export const metadata: Metadata = { title: siteConfig.pageTitle, description: siteConfig.description };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN"><body><Shell>{children}</Shell></body></html>;
+  return <html lang="en-US"><body><Shell>{children}</Shell></body></html>;
 }

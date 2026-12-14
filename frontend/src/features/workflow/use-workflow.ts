@@ -58,7 +58,7 @@ export function useWorkflow() {
       setInitialized(pipeline.initialized); setGraph(nextGraph); setSources(sourceData.items || []);
       setUser(me); setSecretInputs({}); setError('');
     } catch (err) {
-      if (version === requestVersion.current) setError(err instanceof ApiError ? err.message : '读取工作流配置失败。');
+      if (version === requestVersion.current) setError(err instanceof ApiError ? err.message : 'Could not load workflow configuration.');
     } finally { if (version === requestVersion.current) setLoading(false); }
   }, []);
   useEffect(() => { void load(); return () => { requestVersion.current++; }; }, [load]);
@@ -101,7 +101,7 @@ export function useWorkflow() {
     if (!preset || !editable || busy.current) return;
     const topic = structuredClone(preset.topic);
     updateConfig({ topic }); syncTopicDrafts(topic);
-    setNotice(`已应用主题预设「${preset.name}」，保存后生效；未修改模型、预算或触发采集。`);
+    setNotice(`Applied topic preset ${preset.name}; save to activate it. No models or budgets were changed, and no collection was triggered.`);
   }
   function updatePrompt(name: string, value: string) {
     if (config) updateConfig({ prompts: { ...config.prompts, [name]: value } });
@@ -121,10 +121,10 @@ export function useWorkflow() {
       });
       setConfig(data.config); syncTopicDrafts(data.config.topic); setSecrets(data.secrets || {});
       setInitialized(data.initialized); setSecretInputs({});
-      setNotice('工作流配置已保存，密钥输入已清空。');
+      setNotice('Workflow configuration saved; key inputs cleared.');
       try { setGraph(await api.pipelineGraph()); }
-      catch { setNotice('配置已保存，但链路状态刷新失败，请点击刷新重试。'); }
-    } catch (err) { setNotice(err instanceof ApiError ? err.message : '保存工作流配置失败。'); }
+      catch { setNotice('Configuration saved, but pipeline status could not be refreshed. Select Refresh to try again.'); }
+    } catch (err) { setNotice(err instanceof ApiError ? err.message : 'Could not save workflow configuration.'); }
     finally { busy.current = false; setSaving(false); }
   }
   async function testConnection(task: 'research' | 'content_plan') {
@@ -132,8 +132,8 @@ export function useWorkflow() {
     setTesting(task); setNotice('');
     try {
       const result = await api.testPipelineConnection(task);
-      setNotice(result.ok ? `${task === 'research' ? '研究' : '内容计划'}连接成功：${result.models?.join('、') || '服务端模型已响应'}。` : result.message);
-    } catch (err) { setNotice(err instanceof ApiError ? err.message : '连接测试失败。'); }
+      setNotice(result.ok ? `${task === 'research' ? 'Research' : 'Content plan'} connection succeeded: ${result.models?.join(', ') || 'the server model catalog responded'}.` : result.message);
+    } catch (err) { setNotice(err instanceof ApiError ? err.message : 'Connection test failed.'); }
     finally { setTesting(''); }
   }
   function selectPreset(id: string) {
@@ -151,8 +151,8 @@ export function useWorkflow() {
     busy.current = true; setSourceBusy(true); setNotice('');
     try {
       const source = await api.createSource({ ...sourceDraft, name: sourceDraft.name.trim(), url: sourceDraft.url.trim(), official: false });
-      setSources(current => [...current, source]); setSourceDraft(newSource()); setNotice(`已添加来源「${source.name}」。`);
-    } catch (err) { setNotice(err instanceof ApiError ? err.message : '添加来源失败。'); }
+      setSources(current => [...current, source]); setSourceDraft(newSource()); setNotice(`Added source ${source.name}.`);
+    } catch (err) { setNotice(err instanceof ApiError ? err.message : 'Could not add the source.'); }
     finally { busy.current = false; setSourceBusy(false); }
   }
   return {

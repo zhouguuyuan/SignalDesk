@@ -25,14 +25,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       const raw: unknown = (payload as ApiErrorShape).detail || (payload as ApiErrorShape).message;
       const detail = typeof raw === 'string' ? raw : Array.isArray(raw)
-        ? raw.map(item => item && typeof item === 'object' && 'msg' in item ? String(item.msg) : '输入格式错误').join('；')
-        : `请求失败（${response.status}）`;
+        ? raw.map(item => item && typeof item === 'object' && 'msg' in item ? String(item.msg) : 'Invalid input format').join('; ')
+        : `Request failed (${response.status})`;
       throw new ApiError(detail, response.status);
     }
     return payload as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new ApiError(`无法连接 ${siteConfig.name} API，请检查服务是否运行。`, 0);
+    throw new ApiError(`Cannot reach the ${siteConfig.name} API. Check that the service is running.`, 0);
   }
 }
 

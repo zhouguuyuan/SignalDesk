@@ -1,4 +1,4 @@
-"""public 已有业务表时，测试写入仍必须只落到本次独立 schema。"""
+"""Even with business tables in public, test writes must stay in this run's isolated schema."""
 
 from uuid import uuid4
 
@@ -11,7 +11,7 @@ from backend.models import Source
 def test_fixture_writes_do_not_reach_public(postgres):
     source_id = "isolated-" + uuid4().hex
     with db_session() as session:
-        session.add(Source(id=source_id, name="隔离测试夹具", kind="rss", url="https://example.org/fixture"))
+        session.add(Source(id=source_id, name="Isolated test fixture", kind="rss", url="https://example.org/fixture"))
         session.flush()
         parameters = {"id": source_id}
         assert (

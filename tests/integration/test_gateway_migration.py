@@ -1,4 +1,4 @@
-"""在独立 PostgreSQL schema 实际执行增量迁移，不触及 public 业务表。"""
+"""Run incremental migrations in an isolated PostgreSQL schema without touching business tables in public."""
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -21,7 +21,7 @@ def test_gateway_usage_upgrade_preserves_legacy_row(postgres):
         )).scalar_one()
         assert resolved == schema
         with Operations.context(MigrationContext.configure(connection)):
-            # 当前 fixture 使用现模型；仅在自有 schema 中恢复增量迁移前形态。
+            # The fixture uses current models; restore the pre-migration shape only in its own schema.
             migration.downgrade()
             before = {column["name"] for column in inspect(connection).get_columns("model_calls", schema=schema)}
             assert "billing_mode" not in before and "requested_model" not in before
@@ -40,5 +40,5 @@ def test_gateway_usage_upgrade_preserves_legacy_row(postgres):
             ))
             migration.downgrade()
             assert connection.execute(text("SELECT status FROM model_calls WHERE id='legacy-row'")).scalar_one() == "succeeded"
-            # 恢复 fixture 的现模型形态，再由 fixture 仅清理自己的 schema。
+            # Restore the fixture's current model shape, then let it clean up only its own schema.
             migration.upgrade()

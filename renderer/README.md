@@ -1,16 +1,16 @@
 # SignalDesk Renderer
 
-基于 Node 22 的演示文稿渲染器，接收 `{plan, report}` JSON 输入并在指定输出目录生成可编辑 PPTX 与配套视觉素材（运行过程中不发起外部网络请求）。
+A Node 22 presentation renderer. It accepts `{plan, report}` JSON input and generates editable PPTX files and matching visual assets in the given output directory (it makes no external network requests while running).
 
 ```bash
 node renderer/render.mjs --input /absolute/input.json --out /absolute/outputdir --variant 90s
 ```
 
-`--variant` 支持 `60s`、`90s`（默认）和 `5min`，会在输出目录中生成：
+`--variant` supports `60s`, `90s` (default), and `5min`, and generates the following in the output directory:
 
-- `presentation/landscape.pptx`：16:9 横版可编辑 PPTX
-- `presentation/portrait.pptx`：9:16 竖版可编辑 PPTX
-- `assets/cover.png`：Sharp 渲染的封面图
-- `assets/benchmark-comparison.png`：当报告包含可比较的 benchmark 数据时由 ECharts 生成对比图
+- `presentation/landscape.pptx`: editable 16:9 landscape PPTX
+- `presentation/portrait.pptx`: editable 9:16 portrait PPTX
+- `assets/cover.png`: cover image rendered with Sharp
+- `assets/benchmark-comparison.png`: comparison chart generated with ECharts when the report contains comparable benchmark data
 
-命令行在 `stdout` 输出 `{files: [{kind, path, media_type, size}]}`，诊断信息输出到 `stderr`。
+The command writes `{files: [{kind, path, media_type, size}]}` to `stdout` and diagnostics to `stderr`.

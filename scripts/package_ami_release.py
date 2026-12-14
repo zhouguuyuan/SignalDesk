@@ -1,4 +1,4 @@
-"""打包已构建的独立前端与明确允许的后端源码，不包含本机秘密或测试数据。"""
+"""Package the built standalone frontend and allowlisted backend source, excluding local secrets and test data."""
 import argparse
 from pathlib import Path
 import shutil
@@ -27,7 +27,7 @@ def main():
     stage.mkdir(parents=True, exist_ok=False)
     standalone = ROOT / 'frontend/.next/standalone'
     if not (standalone / 'server.js').is_file():
-        raise SystemExit('缺少 standalone/server.js，请先运行已配置 standalone 的前端构建')
+        raise SystemExit('standalone/server.js is missing; build the frontend with standalone output configured first')
     for name in ('backend', 'alembic', 'config', 'renderer', 'deploy'):
         shutil.copytree(ROOT / name, stage / name, ignore=ignore_private)
     for name in ('pyproject.toml', 'uv.lock', 'alembic.ini', 'README.md'):
@@ -39,9 +39,9 @@ def main():
     for name in PUBLIC_SCRIPTS:
         source = ROOT / 'scripts' / name
         if not source.is_file() or source.name.startswith('local_'):
-            raise SystemExit(f'公开脚本清单缺少或误列本地文件：{name}')
+            raise SystemExit(f'The public script allowlist omits or incorrectly includes a local file: {name}')
         shutil.copy2(source, stage / 'scripts' / name)
-    # 独立前端只复制 Next 追踪出的运行依赖，不复制前端完整 node_modules。
+    # Copy only runtime dependencies traced by Next into the standalone frontend, never the full frontend node_modules.
     def ignore_web(directory, names):
         return [name for name in names if name.startswith('.env')]
     shutil.copytree(standalone, stage / 'web', symlinks=True, ignore=ignore_web)
@@ -50,17 +50,17 @@ def main():
         shutil.copytree(ROOT / 'frontend/public', stage / 'web/public')
     for path in stage.rglob('*'):
         if path.is_symlink() and not path.resolve().is_relative_to(stage):
-            raise SystemExit('发布目录存在指向外部的链接，拒绝打包')
+            raise SystemExit('The release directory contains an external symlink and will not be packaged')
     archive = stage.with_suffix('.tar.gz')
     if archive.exists():
-        raise SystemExit('已有同名发布包，不覆盖')
+        raise SystemExit('A release archive with this name already exists and will not be overwritten')
     def metadata(info):
         info.uid = info.gid = 0
         info.uname = info.gname = ''
         return info
     with tarfile.open(archive, 'w:gz') as bundle:
         bundle.add(stage, arcname='.', filter=metadata)
-    print(f'允许清单发布包：{archive}，{archive.stat().st_size} bytes；不含本机 .env、私有凭据工具或验收数据')
+    print(f'Allowlisted release archive: {archive}, {archive.stat().st_size} bytes; excludes local .env, private credential tools, and acceptance data')
 
 
 if __name__ == '__main__':

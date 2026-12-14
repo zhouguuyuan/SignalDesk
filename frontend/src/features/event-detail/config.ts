@@ -1,5 +1,5 @@
 export const eventDetailConfig = {
-  titleSuffix: '事件详情',
+  titleSuffix: 'Event details',
   showScoreHistory: true,
   showInterestSummary: true,
 } as const;

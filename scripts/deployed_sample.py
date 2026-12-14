@@ -1,4 +1,4 @@
-"""服务器内的有界部署验收辅助：只操作本次新 AMI 数据与公开来源。"""
+"""Bounded on-server deployment acceptance helper; operates only on the new SignalDesk instance data and public sources."""
 import argparse
 import asyncio
 import json
@@ -13,7 +13,7 @@ def main():
     parser.add_argument('action', choices=['prepare', 'event', 'notify', 'summary', 'restore'])
     parser.add_argument('--event')
     parser.add_argument('--env-file', default='/etc/ami/ami.env', type=Path)
-    parser.add_argument('--snapshot', type=Path, help='prepare/restore 使用的配置快照路径')
+    parser.add_argument('--snapshot', type=Path, help='Configuration snapshot path for prepare/restore')
     args = parser.parse_args()
     if args.action in ('prepare', 'restore') and args.snapshot is None:
         parser.error(f'{args.action} requires --snapshot')
@@ -40,14 +40,14 @@ def main():
             source = session.get(Source, 'openai-news')
             assert source.options.get('limit') == 1 and source.options.get('semantic_clustering') is False
             source.options = json.loads(snapshot.read_text())
-        print(json.dumps({'source_options': '已恢复验收前配置'}))
+        print(json.dumps({'source_options': 'Configuration restored to its pre-acceptance state'}))
         return
     if args.action == 'event':
         with db_session() as session:
             pair = session.execute(select(Event, Article).join(EventArticle, EventArticle.event_id == Event.id)
                 .join(Article, Article.id == EventArticle.article_id).where(Article.source_id == 'openai-news')
                 .order_by(Event.first_seen_at.desc()).limit(1)).first()
-            assert pair, '真实官方来源未采到事件，不使用夹具'
+            assert pair, 'No event was collected from an actual official source; fixtures will not be substituted'
             event, article = pair
             research_count = session.scalar(select(func.count()).select_from(Job).where(Job.kind == 'research'))
             print(json.dumps({'event_id': event.id, 'event_title': event.title, 'source_url': article.url, 'research_jobs_before_confirmation': research_count}, ensure_ascii=False))
@@ -57,7 +57,7 @@ def main():
         from backend.notifications.ntfy import notify
         with db_session() as session:
             event = session.get(Event, args.event)
-            payload = {'id': event.id, 'title': '【部署验收】' + event.title, 'summary': event.summary,
+            payload = {'id': event.id, 'title': '[Deployment acceptance]' + event.title, 'summary': event.summary,
                 'score': event.score, 'score_coverage': event.score_coverage, 'first_seen_at': event.first_seen_at.isoformat(),
                 'factors': event.factors}
             urls = list(session.scalars(select(Article.url).join(EventArticle, EventArticle.article_id == Article.id).where(EventArticle.event_id == event.id)))

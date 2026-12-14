@@ -1,4 +1,4 @@
-"""共享标签反馈闭环：只用隔离 PostgreSQL；外部采集/模型/通知均为替身。"""
+"""Shared-tag feedback loop: isolated PostgreSQL only; external collection, models, and notifications use test doubles."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -53,7 +53,7 @@ def member(role="editor"):
 
 def fixture_event(tag_id, *, title="OpenAI introduces GPT-7", owner_id=None, score=95):
     with db_session() as session:
-        event = Event(title=title, summary="固定测试资料，非真实新闻", selection=assess_selection(title),
+        event = Event(title=title, summary="Synthetic test material, not real news", selection=assess_selection(title),
                       score=score, score_coverage=.75, credibility="official", owner_id=owner_id,
                       status="producing" if owner_id else "candidate")
         session.add(event)
@@ -68,14 +68,14 @@ def test_seed_preserves_edits_feedback_is_shared_and_reversible(policy):
         tags = load_tags(session)
         assert len(tags) == 21
         tag_id = next(t["id"] for t in tags if not t["is_system"])
-        session.get(Tag, tag_id).description = "人工维护说明"
+        session.get(Tag, tag_id).description = "Manually maintained description"
         seed_tags(session)
-        assert session.get(Tag, tag_id).description == "人工维护说明"
+        assert session.get(Tag, tag_id).description == "Manually maintained description"
     eid = fixture_event(tag_id)
     for _, client in ids_clients:
         result = client.put(f"/api/events/{eid}/feedback", json={"value": 1})
         assert result.status_code == 200, result.text
-    # 重复请求不刷票；三个人各保留一张有效票。
+    # Repeated requests do not add votes; each of three people keeps one valid vote.
     result = ids_clients[0][1].put(f"/api/events/{eid}/feedback", json={"value": 1}).json()
     assert result["feedback"] == {"likes": 3, "dislikes": 0}
     with db_session() as session:
@@ -112,11 +112,11 @@ def test_concurrent_same_member_vote_and_permissions(policy):
 
 def test_admin_labels_pagination_and_feedback_reattribution(policy):
     _, admin = member("admin")
-    created = admin.post("/api/tags", json={"slug": "fixture-topic", "name": "固定测试主题", "aliases": ["fixture"],
+    created = admin.post("/api/tags", json={"slug": "fixture-topic", "name": "Fixture topic", "aliases": ["fixture"],
                                          "base_weight": 1, "blocked": False})
     assert created.status_code in (200, 201), created.text
     tag_id = created.json()["id"]
-    low = admin.post("/api/tags", json={"slug": "fixture-low", "name": "低偏好测试", "aliases": ["fixturelow"],
+    low = admin.post("/api/tags", json={"slug": "fixture-low", "name": "Low-preference test", "aliases": ["fixturelow"],
                                      "base_weight": .2, "blocked": False}).json()["id"]
     ids = [fixture_event(tag_id, title=f"OpenAI introduces GPT-{i + 7}", score=91 + i) for i in range(3)]
     low_id = fixture_event(low)
@@ -134,11 +134,11 @@ def test_admin_labels_pagination_and_feedback_reattribution(policy):
     weights = {t["id"]: t for t in admin.get("/api/tags").json()["items"]}
     assert weights[tag_id]["weight"] == 1 and weights[low]["weight"] > .2
     assert admin.patch(f"/api/tags/{tag_id}", json={"blocked": True}).status_code == 200
-    assert admin.get("/api/events").json()["total"] == 1  # 仅保留已在生产的低兴趣项目。
+    assert admin.get("/api/events").json()["total"] == 1  # Keep only the low-interest project already in production.
     config = {"enabled": False, "threshold": .85, "exploration_rate": 0}
     assert admin.patch("/api/settings/preferences", json=config).json() == config
     assert admin.get("/api/events").json()["total"] == 5
-    # 系统未知标签不能被改成普遍加权的标签。
+    # The system unknown tag cannot become a universally weighted tag.
     unknown = next(t for t in weights.values() if t["is_system"])
     assert admin.patch(f"/api/tags/{unknown['id']}", json={"base_weight": 2}).status_code == 422
     assert admin.put(f"/api/events/{low_id}/feedback", json={"value": 2}).status_code == 422
@@ -149,7 +149,7 @@ def test_feedback_controls_collection_models_and_pending_notifications(policy, m
     with db_session() as session:
         session.add(Source(id="feedback-source", name="fixture", kind="rss", url="https://example.test/rss", official=True))
     inputs = [ArticleInput(url="https://example.test/video-one", title="OpenAI introduces GPT-7 video generation",
-                           content="A new foundation model for video generation. 固定夹具。")]
+                           content="A new foundation model for video generation. Test fixture.")]
     calls = []
     async def collect(*args):
         return CollectionResult(articles=inputs, cursor={})
@@ -179,9 +179,9 @@ def test_feedback_controls_collection_models_and_pending_notifications(policy, m
     for client in clients:
         assert client.put(f"/api/events/{eid}/feedback", json={"value": -1}).status_code == 200
     asyncio.run(run_one(queue.claim("feedback-worker")))
-    assert calls == ["model"]  # 排队消息在真正 HTTP 通知前被反馈阻止。
+    assert calls == ["model"]  # Feedback blocks the queued message before the actual HTTP notification.
     inputs[:] = [ArticleInput(url="https://example.test/video-two", title="OpenAI introduces GPT-8 video generation",
-                             content="A new foundation model for video generation. 第二条固定夹具。")]
+                             content="A new foundation model for video generation. Second test fixture.")]
     second = asyncio.run(service.collect_and_ingest("feedback-source"))
     assert second["created"] == 0 and second["filtered"] == 1 and calls == ["model"]
     for client in clients:
@@ -192,18 +192,18 @@ def test_feedback_controls_collection_models_and_pending_notifications(policy, m
     assert calls.count("notify") == 1
     repeated = asyncio.run(service.collect_and_ingest("feedback-source"))
     assert repeated["notifications"] == [] and repeated["deduplicated"] == 1
-    # 高兴趣不可以绕过来源可信度门槛。
+    # High interest must not bypass the source-credibility threshold.
     with db_session() as session:
         session.get(Source, "feedback-source").official = False
     inputs[:] = [ArticleInput(url="https://example.test/video-three", title="OpenAI introduces GPT-9 video generation",
-                             content="A new foundation model for video generation. 第三条固定夹具。")]
+                             content="A new foundation model for video generation. Third test fixture.")]
     unconfirmed = asyncio.run(service.collect_and_ingest("feedback-source"))
     assert unconfirmed["created"] == 1 and unconfirmed["notifications"] == []
 
 
 def test_backfill_dry_run_preserves_event_and_creates_no_jobs(policy):
     with db_session() as session:
-        event = Event(title="OpenAI introduces GPT-7", summary="固定夹具", revision=3, status="ready")
+        event = Event(title="OpenAI introduces GPT-7", summary="Fixture", revision=3, status="ready")
         session.add(event)
         session.flush()
         eid, timestamp = event.id, event.updated_at
@@ -228,7 +228,7 @@ def test_sql_and_worker_decisions_agree_for_unknown_blocks_and_exploration(polic
         session.get(Tag, blocked).blocked = True
         session.get(Tag, normal).base_weight = 0
     ids = [fixture_event(tag) for tag in (normal, blocked, unknown) for _ in range(4)]
-    # 未知票只存原始反馈，不把所有未分类内容作为一个学习主题。
+    # Unknown votes store raw feedback only; unclassified content is not treated as one learned topic.
     _, client = member()
     assert client.put(f"/api/events/{ids[-1]}/feedback", json={"value": 1}).status_code == 200
     for enabled, threshold, rate in ((True, 0, 0), (True, 1.5, .5), (True, .85, 1), (False, .85, 0)):

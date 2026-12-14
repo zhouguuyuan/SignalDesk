@@ -1,4 +1,4 @@
-"""仅在已授权的新 AMI 主机初始化私密配置和三个账号；不输出秘密。"""
+"""Initialize private configuration and three accounts only on an authorized new SignalDesk host, without printing secrets."""
 import argparse
 import grp
 import json
@@ -23,23 +23,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--credentials', type=Path, required=True)
     parser.add_argument('--config-dir', type=Path, default=Path('/etc/ami'))
-    parser.add_argument('--public-url', help='服务公开 URL；也可放在材料或 SIGNALDESK_PUBLIC_URL 中')
+    parser.add_argument('--public-url', help='Public service URL; may also be supplied in deployment material or SIGNALDESK_PUBLIC_URL')
     parser.add_argument('--api-url', default='http://127.0.0.1:8188')
     parser.add_argument('--llm-base-url', default='http://127.0.0.1:18080/v1')
     parser.add_argument('--llm-model', default='gpt6')
-    parser.add_argument('--ntfy-base-url', default='http://127.0.0.1:8090', help='内部发布地址，不是浏览器地址')
-    parser.add_argument('--ntfy-public-url', help='通知网页 HTTPS 地址，也可设置 SIGNALDESK_NTFY_PUBLIC_URL')
+    parser.add_argument('--ntfy-base-url', default='http://127.0.0.1:8090', help='Internal publishing endpoint, not a browser URL')
+    parser.add_argument('--ntfy-public-url', help='Notification web HTTPS URL; alternatively set SIGNALDESK_NTFY_PUBLIC_URL')
     args = parser.parse_args()
     config_dir = args.config_dir.resolve()
     if os.geteuid() != 0 or not config_dir.is_dir():
-        raise SystemExit('仅允许已完成专属目录准备的授权 root 主机')
+        raise SystemExit('Only an authorized root host with prepared dedicated directories is allowed')
     material = json.loads(args.credentials.read_text())
     env_path = config_dir / 'ami.env'
     existing_environment = dotenv_values(env_path) if env_path.exists() else {}
     public_url = (args.public_url or material.get('public_url') or
                   os.environ.get('SIGNALDESK_PUBLIC_URL') or existing_environment.get('SIGNALDESK_PUBLIC_URL'))
     if not public_url:
-        raise SystemExit('请显式提供 --public-url、材料中的 public_url 或 SIGNALDESK_PUBLIC_URL')
+        raise SystemExit('Explicitly provide --public-url, public_url in deployment material, or SIGNALDESK_PUBLIC_URL')
     ntfy_public_url = (args.ntfy_public_url or material.get('ntfy_public_url') or
                        os.environ.get('SIGNALDESK_NTFY_PUBLIC_URL') or
                        existing_environment.get('SIGNALDESK_NTFY_PUBLIC_URL') or '')
@@ -47,7 +47,7 @@ def main():
     if (ntfy_public.scheme != 'https' or not ntfy_public.hostname or ntfy_public.username or
             ntfy_public.password or ntfy_public.query or ntfy_public.fragment or
             ntfy_public.path.rstrip('/') not in ('', '/signaldesk') or ntfy_public.port not in (None, 443)):
-        raise SystemExit('请提供 --ntfy-public-url 或 SIGNALDESK_NTFY_PUBLIC_URL 的 HTTPS 通知网页地址')
+        raise SystemExit('Provide the notification web HTTPS URL through --ntfy-public-url or SIGNALDESK_NTFY_PUBLIC_URL')
     ntfy_origin = f'https://{ntfy_public.netloc}'
     expected = {'owner': 'admin', 'editor1': 'editor', 'editor2': 'editor'}
     users = material['app_users']
@@ -88,8 +88,8 @@ def main():
         result = subprocess.run(['/usr/sbin/runuser', '-u', 'postgres', '--', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-d', database],
             input=sql, text=True, capture_output=True, timeout=30)
         if result.returncode:
-            # 失败只报操作和返回码，不把含随机数据库口令的 SQL 写进日志。
-            raise RuntimeError(f'PostgreSQL 初始化命令失败，退出码 {result.returncode}；请用不含秘密的只读查询诊断')
+            # Report only the failed operation and return code; never log SQL containing the random database password.
+            raise RuntimeError(f'PostgreSQL initialization command failed with exit code {result.returncode}; diagnose using read-only queries without secrets')
         return result.stdout.strip()
     if postgres("SELECT 1 FROM pg_roles WHERE rolname='ami';") != '1':
         postgres(f"CREATE ROLE ami LOGIN PASSWORD '{database_password}';")
@@ -104,12 +104,12 @@ def main():
     from sqlalchemy import select
     with db_session() as session:
         existing = list(session.scalars(select(User)))
-        assert all(u.username in expected for u in existing), '已有非预期账号，停止，不删除用户'
+        assert all(u.username in expected for u in existing), 'Unexpected accounts already exist; stop without deleting users'
         known = {u.username: u for u in existing}
         for user in users:
             if user['username'] in known:
                 old = known[user['username']]
-                assert old.password_hash == user['password_hash'] and old.role == user['role'], '现有账号与本次材料不同，不覆盖'
+                assert old.password_hash == user['password_hash'] and old.role == user['role'], 'Existing account differs from the supplied deployment material and will not be overwritten'
             else:
                 session.add(User(**user))
     seed_sources()
@@ -126,21 +126,21 @@ def main():
         'cache-duration': '12h',
         'auth-users': material['ntfy_auth_users'],
         'auth-access': ['ami-publisher:signaldesk:wo', 'owner:signaldesk:ro', 'editor1:signaldesk:ro', 'editor2:signaldesk:ro'],
-        'auth-tokens': [f"ami-publisher:{material['publish_token']}:AMI 自动发布"],
+        'auth-tokens': [f"ami-publisher:{material['publish_token']}:SignalDesk automated publishing"],
     }
     ntfy_path = config_dir / 'ntfy.yml'
     if not ntfy_path.exists():
         private_file(ntfy_path, yaml.safe_dump(ntfy, allow_unicode=True), 0o640)
         os.chown(ntfy_path, 0, grp.getgrnam('ami').gr_gid)
     else:
-        assert yaml.safe_load(ntfy_path.read_text()) == ntfy, '现有通知配置不同，不覆盖'
-    print('新 AMI 数据库、迁移、来源和三个成员账号就绪；ntfy 默认拒绝匿名，三个成员均使用指定密钥。')
+        assert yaml.safe_load(ntfy_path.read_text()) == ntfy, 'Existing notification configuration differs and will not be overwritten'
+    print('New SignalDesk database, migrations, sources, and three member accounts are ready; ntfy denies anonymous access by default and members use their designated keys.')
 
 
 if __name__ == '__main__':
     try:
         main()
     except Exception as error:
-        # 上层可据异常类型和退出码续接；不转储可能携带凭据的异常参数。
-        print(f'初始化失败：{type(error).__name__}；已保留新库/配置，未删除数据。', file=sys.stderr)
+        # Callers can resume using the exception type and exit code; never dump exception arguments that may contain credentials.
+        print(f'Initialization failed: {type(error).__name__}. New database and configuration retained; no data deleted.', file=sys.stderr)
         raise SystemExit(1) from None

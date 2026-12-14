@@ -1,7 +1,7 @@
-"""真实免费来源＋既有网关＋Worker＋PPT 的隔离验收；绝不发送团队通知。
+"""Isolated acceptance for actual free sources, the existing gateway, a worker, and slides; never sends team notifications.
 
-运行：.venv/bin/python -m scripts.smoke_pipeline --real-model --output storage/acceptance
-仅在已授权本机 55432 测试库创建独立 schema；保留产物和非敏感状态供后续浏览器验收。
+Usage: .venv/bin/python -m scripts.smoke_pipeline --real-model --output storage/acceptance
+Create a dedicated schema only in the authorized local test database on port 55432; retain artifacts and nonsensitive state for later browser acceptance.
 """
 from __future__ import annotations
 
@@ -59,22 +59,22 @@ async def execute(args):
     base_url = get_settings().database_url
     parsed = make_url(base_url)
     if parsed.host not in ('127.0.0.1', 'localhost') or parsed.port != 55432:
-        raise RuntimeError('仅允许获授权的本机 55432 测试库')
+        raise RuntimeError('Only the authorized local test database on port 55432 is allowed')
     if args.resume:
         state_path = args.resume.resolve()
         state = json.loads(state_path.read_text(encoding='utf-8'))
         schema = state['schema']
         if not schema.startswith('sdsmoke_') or len(schema) != 40 or any(c not in '0123456789abcdef' for c in schema[8:]):
-            raise RuntimeError('拒绝恢复非本脚本隔离 schema')
+            raise RuntimeError('Refusing to resume a schema outside this script-owned isolation')
         output = state_path.parent
         if str(output) != state['output']:
-            raise RuntimeError('恢复目录与状态不一致')
+            raise RuntimeError('Resume directory does not match the saved state')
         state.pop('failure', None)
     else:
         schema = 'sdsmoke_' + uuid4().hex
         output = args.output.resolve() / schema
         output.mkdir(parents=True, exist_ok=False)
-        state = {'schema': schema, 'output': str(output), 'real_model': True, 'notification': '仅本地 HTTP 接收端，不是手机送达', 'stages': {}}
+        state = {'schema': schema, 'output': str(output), 'real_model': True, 'notification': 'Local HTTP receiver only, not phone delivery', 'stages': {}}
         state_path = output / 'state.json'
     def checkpoint():
         state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -82,7 +82,7 @@ async def execute(args):
     admin = create_engine(base_url, connect_args={'connect_timeout': 3})
     with admin.begin() as conn:
         if conn.execute(text("SELECT extversion FROM pg_extension WHERE extname='vector'")).scalar_one_or_none() is None:
-            raise RuntimeError('现有测试库没有 pgvector；不擅自安装扩展')
+            raise RuntimeError('The existing test database lacks pgvector; extensions will not be installed without authorization')
         if not args.resume:
             conn.execute(text(f'CREATE SCHEMA {schema}'))
     test_url = parsed.update_query_dict({'options': f'-csearch_path={schema},public'})
@@ -102,13 +102,13 @@ async def execute(args):
             assert conn.execute(text('SELECT current_schema()')).scalar_one() == schema
             if not args.resume:
                 Base.metadata.create_all(conn, checkfirst=False)
-        state['stages']['database'] = '真实 PostgreSQL/pgvector，专用 schema 已创建'
+        state['stages']['database'] = 'Actual PostgreSQL/pgvector with a dedicated schema created'
         checkpoint()
         if 'gateway' not in state['stages']:
-            probe = await complete_json('smoke_probe', '只返回 JSON 对象 {"ok": true}，不要使用工具。', {'purpose': 'public information production connectivity test'})
+            probe = await complete_json('smoke_probe', 'Return only the JSON object {"ok": true}; do not use tools.', {'purpose': 'public information production connectivity test'})
             if probe.get('ok') is not True:
-                raise RuntimeError('网关小请求未返回约定 JSON')
-            state['stages']['gateway'] = '真实 gpt6 推理成功；每次调用前均预检非 PAYG'
+                raise RuntimeError('The small gateway request did not return the expected JSON')
+            state['stages']['gateway'] = 'Live gateway inference returned expected JSON; non-PAYG candidates were preflighted before every call'
         os.environ['SIGNALDESK_LLM_MAX_OUTPUT_TOKENS'] = '6000'
         get_settings.cache_clear()
         checkpoint()
@@ -130,7 +130,7 @@ async def execute(args):
                 .join(Article, Article.id == EventArticle.article_id).join(Source, Source.id == Article.source_id)
                 .where(Source.official.is_(True)).limit(1)).first()
             if not selected:
-                raise RuntimeError('没有真实官方来源事件；不以夹具冒充真实采集')
+                raise RuntimeError('No actual official-source event is available; fixtures will not be presented as actual collection')
             event, article = selected
             eid = event.id
             state.update(event_id=eid, event_title=event.title, source_url=article.url)
@@ -138,11 +138,11 @@ async def execute(args):
                 if not session.scalar(select(User).where(User.username == f'smoke-editor-{i}')):
                     session.add(User(username=f'smoke-editor-{i}', password_hash=passwords.hash('isolated-smoke-not-production'), role='editor'))
             if 'notification' not in state['stages']:
-                # 真实新闻不一定达到推送阈值。这里显式加入观察并预览通知，不改分数或冒充自动选中。
+                # Actual news may not meet notification thresholds. Explicitly observe and preview notifications here without changing scores or claiming automatic selection.
                 event.status = 'observing'
                 queue.enqueue(session, 'notify', {'revision': event.revision}, f'smoke-preview:{eid}:{event.revision}', eid)
             session.flush()
-        state['stages']['collection'] = '真实官方/社区/国内来源有界采集，单源失败分别记录'
+        state['stages']['collection'] = 'Bounded collection from actual official, community, and domestic sources; individual source failures recorded separately'
         checkpoint()
         with isolated_ntfy() as (url, messages):
             os.environ['SIGNALDESK_NTFY_URL'] = url
@@ -152,15 +152,15 @@ async def execute(args):
                 if task is None:
                     break
                 if task['kind'] != 'notify':
-                    raise RuntimeError('确认前出现非通知任务')
+                    raise RuntimeError('A non-notification task appeared before confirmation')
                 await run_one(task)
             if 'notification' not in state['stages']:
                 with db_session() as session:
                     assert session.scalar(select(func.count()).select_from(Job).where(Job.kind == 'research')) == 0
                     assert session.get(Event, eid).status == 'notified'
                 if not messages:
-                    raise RuntimeError('隔离通知接收端没有收到消息')
-                state['stages']['notification'] = {'received': len(messages), 'trigger': '显式隔离通知验收，不宣称真实分数达到阈值', 'all_view_actions': all(action['action'] == 'view' for message in messages for action in message['actions'])}
+                    raise RuntimeError('The isolated notification receiver did not receive a message')
+                state['stages']['notification'] = {'received': len(messages), 'trigger': 'Explicit isolated notification acceptance, without claiming an actual score met the threshold', 'all_view_actions': all(action['action'] == 'view' for message in messages for action in message['actions'])}
         client = TestClient(app)
         assert client.get(f'/api/events/{eid}').status_code == 401
         login = client.post('/api/auth/login', json={'username': 'smoke-editor-0', 'password': 'isolated-smoke-not-production'})
@@ -172,7 +172,7 @@ async def execute(args):
         assert first.status_code == 200, first.text
         repeated = client.post(f'/api/events/{eid}/claim', headers=csrf)
         assert first.json()['job_id'] == repeated.json()['job_id']
-        state['stages']['confirmation'] = '真实 API 登录、CSRF 与重复确认通过；并发三人另有集成测试'
+        state['stages']['confirmation'] = 'Actual API sign-in, CSRF, and duplicate confirmation passed; three-member concurrency has separate integration tests'
         checkpoint()
         if args.resume:
             with db_session() as session:
@@ -190,10 +190,10 @@ async def execute(args):
                 state['stages'][task['kind']] = {'status': result.status, 'result': result.result, 'error': result.error}
                 checkpoint()
                 if result.status != 'succeeded':
-                    raise RuntimeError(f"{task['kind']} 未完成：{result.status}；{result.error}")
+                    raise RuntimeError(f"{task['kind']} incomplete: {result.status}; {result.error}")
         detail = client.get(f'/api/events/{eid}').json()
         if detail['event']['status'] != 'ready':
-            raise RuntimeError('事件未到待录制状态')
+            raise RuntimeError('The event did not reach ready-to-record state')
         bundle = next(item for item in detail['artifacts'] if item['kind'] == 'bundle' and not item['stale'])
         downloaded = client.get(f"/api/artifacts/{bundle['id']}/download")
         assert downloaded.status_code == 200
@@ -224,7 +224,7 @@ async def execute(args):
         assert later.status_code == 200 and later.json()['id'] != metric.json()['id']
         assert client.get('/api/analytics').status_code == 200
         state.update(bundle=str(path), project_id=detail['project']['id'], bundle_id=bundle['id'], complete=True)
-        state['stages']['feedback'] = '仅隔离发布记录与指标，不是实际视频发布/播放；重复提交幂等、后续观测保留'
+        state['stages']['feedback'] = 'Isolated publication records and metrics only, not actual video publication or views; duplicate submissions are idempotent and later observations retained'
         checkpoint()
         return state
     except BaseException as error:
@@ -238,12 +238,12 @@ async def execute(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--real-model', action='store_true', help='显式使用已授权的既有非 PAYG 网关额度')
+    parser.add_argument('--real-model', action='store_true', help='Explicitly use authorized existing non-PAYG gateway quota')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--resume', type=Path, help='恢复本脚本创建的 state.json，不新建 schema')
+    parser.add_argument('--resume', type=Path, help='Resume script-owned state.json without creating another schema')
     args = parser.parse_args()
     if not args.real_model:
-        parser.error('此脚本不伪造模型结果，运行须显式 --real-model')
+        parser.error('This script does not fabricate model results; execution requires explicit --real-model')
     asyncio.run(execute(args))
 
 

@@ -1,1 +1,1 @@
-"""研究搜索、抓取与证据整理。"""
+"""Research search, fetching, and evidence organization."""

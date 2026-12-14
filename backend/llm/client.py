@@ -1,4 +1,4 @@
-"""OpenAI-compatible LLM 客户端，负责配置、预算和调用账单。"""
+"""OpenAI-compatible LLM client for configuration, budgets, and invocation billing."""
 from __future__ import annotations
 
 import json
@@ -32,23 +32,23 @@ def _require_model(task: str) -> tuple[Any, dict[str, Any]]:
     else:
         settings, config = get_settings(), _model_config(task)
     if not settings.llm_api_key and getattr(settings, "llm_mode", "metered") != "gateway_plan":
-        raise NotConfigured("缺少 SIGNALDESK_LLM_API_KEY")
+        raise NotConfigured("Missing SIGNALDESK_LLM_API_KEY")
     if not config["model"]:
-        raise NotConfigured(f"任务 {task} 未配置模型（config/models.yaml 或 SIGNALDESK_LLM_MODEL）")
+        raise NotConfigured(f"No model configured for task {task} (config/models.yaml or SIGNALDESK_LLM_MODEL)")
     if not settings.llm_base_url.startswith(("http://", "https://")):
-        raise NotConfigured("SIGNALDESK_LLM_BASE_URL 必须是 HTTP(S) 地址")
+        raise NotConfigured("SIGNALDESK_LLM_BASE_URL must be an HTTP(S) URL")
     return settings, config
 
 
 def _gateway_root(settings: Any) -> str:
     parsed = urlsplit(settings.llm_base_url)
     if parsed.scheme not in ("http", "https") or parsed.hostname not in ("127.0.0.1", "localhost", "::1") or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path.rstrip("/") != "/v1":
-        raise NotConfigured("既有网关额度模式仅接受 loopback 的 /v1 地址；远端请通过受控私有隧道")
+        raise NotConfigured("Existing gateway quota mode accepts only loopback /v1 endpoints; use a controlled private tunnel for remote gateways")
     return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
 
 
 async def _gateway_candidates(settings: Any, model: str) -> set[str]:
-    """元数据失败或任何候选可能按量收费时，在发出推理前停止。"""
+    """Stop before inference if metadata is unavailable or any candidate may incur usage-based charges."""
     root = _gateway_root(settings)
     try:
         async with httpx.AsyncClient(timeout=8, proxy=None, trust_env=False, follow_redirects=False) as client:
@@ -60,18 +60,18 @@ async def _gateway_candidates(settings: Any, model: str) -> set[str]:
         providers = quota.json().get("providers", {})
         candidates = aliases.get(model) or []
         if not candidates:
-            raise NotConfigured("网关未公布该模型别名的候选，禁止推理")
+            raise NotConfigured("The gateway has not published candidates for this model alias; inference is blocked")
         accepted = set()
         for candidate in candidates:
             provider = candidate.get("provider")
             if not provider or providers.get(provider, {}).get("billing") not in ("plan", "free"):
-                raise NotConfigured("模型候选包含 PAYG 或未知计费渠道，未发送推理请求")
+                raise NotConfigured("Model candidates include PAYG or unknown billing channels; no inference request was sent")
             accepted.add(provider)
         return accepted
     except NotConfigured:
         raise
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise NotConfigured("无法确认网关非 PAYG 路由，未发送推理请求") from exc
+        raise NotConfigured("Cannot verify a non-PAYG gateway route; no inference request was sent") from exc
 
 
 def _estimate_tokens(value: Any) -> int:
@@ -89,11 +89,11 @@ def _require_billing(settings: Any) -> None:
         _gateway_root(settings)
         return
     if mode != "metered":
-        raise NotConfigured("未知模型额度模式")
+        raise NotConfigured("Unknown model quota mode")
     if not math.isfinite(float(settings.llm_daily_budget_usd)) or settings.llm_daily_budget_usd <= 0:
-        raise NotConfigured("必须配置正数预算 SIGNALDESK_LLM_DAILY_BUDGET_USD 才能调用外部模型")
+        raise NotConfigured("Configure a positive SIGNALDESK_LLM_DAILY_BUDGET_USD budget before calling external models")
     if not _price_known(settings):
-        raise NotConfigured("必须配置价格 SIGNALDESK_LLM_INPUT_PER_MILLION_USD 和 SIGNALDESK_LLM_OUTPUT_PER_MILLION_USD 才能调用外部模型")
+        raise NotConfigured("Configure SIGNALDESK_LLM_INPUT_PER_MILLION_USD and SIGNALDESK_LLM_OUTPUT_PER_MILLION_USD prices before calling external models")
 
 
 def _estimated_cost(settings: Any, input_tokens: int, output_tokens: int) -> float | None:
@@ -103,7 +103,7 @@ def _estimated_cost(settings: Any, input_tokens: int, output_tokens: int) -> flo
 
 
 def _advisory_key() -> int:
-    # 固定键只用于同一预算池，PostgreSQL advisory lock 不会持有表锁。
+    # The fixed key is scoped to the shared budget pool; PostgreSQL advisory locks do not hold table locks.
     return 918273645
 
 
@@ -123,7 +123,7 @@ def _reserve_call(settings: Any, model: str, task: str, input_tokens: int, *, pr
                 )
             ) or 0.0
             if float(used) + reserved > settings.llm_daily_budget_usd:
-                raise BudgetExceeded("LLM 日预算不足；本次调用未发送")
+                raise BudgetExceeded("Insufficient daily LLM budget; this call was not sent")
         record = ModelCall(
             provider=provider,
             model=model,
@@ -156,7 +156,7 @@ def _finish_call(call_id: str, *, status: str, input_tokens: int | None = None,
         if model:
             record.model = model
         if estimated_cost is not None:
-            # 只有最终费用已知时才释放预留，未知失败不能让后续调用超支。
+            # Release reservations only when final cost is known; failures with unknown cost must not allow later calls to exceed the budget.
             record.reserved_cost = estimated_cost
         record.input_tokens = input_tokens
         record.output_tokens = output_tokens
@@ -184,26 +184,26 @@ def _json_from_text(content: str) -> dict[str, Any]:
             except json.JSONDecodeError:
                 continue
         if value is None:
-            raise ValueError("模型未返回有效 JSON")
+            raise ValueError("The model did not return valid JSON")
     if not isinstance(value, dict):
-        raise ValueError("模型 JSON 顶层必须是对象")
+        raise ValueError("The top-level model JSON value must be an object")
     return value
 
 
 def _response_payload(response: httpx.Response) -> dict[str, Any]:
     if len(response.content) > _MAX_RESPONSE_BYTES:
-        raise ValueError("模型响应超过大小限制")
+        raise ValueError("Model response exceeds the size limit")
     response.raise_for_status()
     payload = response.json()
     choices = payload.get("choices") or []
     if not choices:
-        raise ValueError("模型响应缺少 choices")
+        raise ValueError("Model response is missing choices")
     message = choices[0].get("message") or {}
     content = message.get("content")
     if isinstance(content, list):
         content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
     if not isinstance(content, str) or not content.strip():
-        raise ValueError("模型响应缺少文本内容")
+        raise ValueError("Model response is missing text content")
     usage = payload.get("usage") or {}
     return {
         "content": content,
@@ -213,7 +213,7 @@ def _response_payload(response: httpx.Response) -> dict[str, Any]:
 
 
 async def complete_json(task: str, system: str, data: dict, schema: dict | None = None) -> dict:
-    """调用兼容 Chat Completions 的服务并只返回 JSON 对象。"""
+    """Call a Chat Completions-compatible service and return only a JSON object."""
     settings, config = _require_model(task)
     run = CURRENT_RUN.get()
     instruction = (run.get("prompts", {}) if run is not None else get_pipeline_config().prompts).get(task, "")
@@ -243,10 +243,10 @@ async def complete_json(task: str, system: str, data: dict, schema: dict | None 
     if config.get("thinking") is not None:
         payload["thinking"] = {"type": "enabled" if config["thinking"] else "disabled"}
     if gateway_mode:
-        # 当前既有渠道没有声明 structured_output，发送 response_format 会被网关准入拒绝。
-        # 仅调整传输能力声明；返回值仍须通过相同 JSON、证据和 Pydantic 校验。
+        # The existing channel does not declare structured_output; sending response_format would be rejected by gateway admission.
+        # Adjust only the transport capability declaration; responses must pass the same JSON, evidence, and Pydantic validation.
         payload.pop("response_format", None)
-        payload["messages"][0]["content"] += "\n只输出一个合法 JSON 对象，不输出工具调用或其他文字。"
+        payload["messages"][0]["content"] += "\nOutput exactly one valid JSON object, with no tool calls or other text."
         if schema:
             payload["messages"][1]["content"] = json.dumps({"input": data, "output_schema": schema}, ensure_ascii=False)
     headers = {"Content-Type": "application/json"}
@@ -262,7 +262,7 @@ async def complete_json(task: str, system: str, data: dict, schema: dict | None 
         actual_provider = getattr(response, "headers", {}).get("x-gateway-provider")
         actual_model = getattr(response, "headers", {}).get("x-gateway-model")
         if gateway_mode and (actual_provider not in accepted_providers or not actual_model):
-            raise ValueError(f"网关响应未确认预检渠道和实际模型：HTTP {response.status_code}，provider={actual_provider!r}，model={actual_model!r}；结果不登记为成功")
+            raise ValueError(f"Gateway response did not confirm the preflight channel and actual model: HTTP {response.status_code}, provider={actual_provider!r}, model={actual_model!r}; the result is not recorded as successful")
         parsed = _response_payload(response)
         input_tokens_actual = parsed["input_tokens"]
         output_tokens = parsed["output_tokens"]
@@ -275,7 +275,7 @@ async def complete_json(task: str, system: str, data: dict, schema: dict | None 
                      provider=actual_provider, model=actual_model)
         return value
     except Exception as exc:
-        # API 超时、连接失败和响应格式错误都保留为未知账单，绝不伪造零费用。
+        # API timeouts, connection failures, and invalid responses retain unknown billing status; never fabricate zero cost.
         try:
             _finish_call(call_id, status="failed_unknown", input_tokens=input_tokens,
                          elapsed=time.monotonic() - started, estimated_cost=None, error=str(exc)[:2000])
@@ -285,15 +285,15 @@ async def complete_json(task: str, system: str, data: dict, schema: dict | None 
 
 
 async def embed_text(text_value: str) -> tuple[list[float], str]:
-    """请求向量并返回向量及实际模型名。"""
+    """Request embeddings and return the vectors and actual model name."""
     settings, config = _require_model("embedding")
     if getattr(settings, "llm_mode", "metered") == "gateway_plan":
-        raise NotConfigured("本机网关不提供 Embedding；未调用任何付费向量接口")
+        raise NotConfigured("The local gateway does not provide embeddings; no paid embedding endpoint was called")
     model = config["embedding_model"] or config["model"]
     if not settings.llm_api_key:
-        raise NotConfigured("缺少 SIGNALDESK_LLM_API_KEY")
+        raise NotConfigured("Missing SIGNALDESK_LLM_API_KEY")
     if not model:
-        raise NotConfigured("未配置 embedding 模型")
+        raise NotConfigured("No embedding model configured")
     input_tokens = _estimate_tokens(text_value)
     call_id, _, _ = _reserve_call(settings, model, "embedding", input_tokens, provider=config["provider"],
                                  route_profile=config.get("route_profile"), route_revision=config.get("route_revision"))
@@ -306,12 +306,12 @@ async def embed_text(text_value: str) -> tuple[list[float], str]:
                 json={"model": model, "input": text_value},
             )
         if len(response.content) > _MAX_RESPONSE_BYTES:
-            raise ValueError("向量响应超过大小限制")
+            raise ValueError("Embedding response exceeds the size limit")
         response.raise_for_status()
         payload = response.json()
         vector = ((payload.get("data") or [{}])[0]).get("embedding")
         if not isinstance(vector, list) or not vector or not all(isinstance(v, (int, float)) for v in vector):
-            raise ValueError("向量响应格式无效")
+            raise ValueError("Invalid embedding response format")
         usage = payload.get("usage") or {}
         actual_input = usage.get("prompt_tokens") or usage.get("total_tokens")
         known_usage = isinstance(actual_input, int)

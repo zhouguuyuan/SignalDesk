@@ -1,4 +1,4 @@
-"""从显式环境或标准输入读取访问密钥，不读取私有会话。"""
+"""Read an access key from explicit environment variables or stdin, never private sessions."""
 from __future__ import annotations
 
 import getpass
@@ -10,7 +10,7 @@ ENV_NAME = "SIGNALDESK_ACCESS_KEY"
 
 
 def read_access_key(*, environ: dict[str, str] | None = None, stdin=None) -> str:
-    """优先读取环境变量；交互输入隐藏回显，非交互输入只读取一行。"""
+    """Prefer the environment; hide interactive input and read only one line from noninteractive stdin."""
     values = os.environ if environ is None else environ
     key = values.get(ENV_NAME)
     if key is None:
@@ -21,7 +21,7 @@ def read_access_key(*, environ: dict[str, str] | None = None, stdin=None) -> str
             key = stream.readline().strip()
     if not key or any(character.isspace() for character in key):
         raise RuntimeError(
-            f"请通过 {ENV_NAME} 或标准输入提供一个非空且不含空白的密钥；"
-            "本工具不读取私有会话。"
+            f"Provide a nonempty key without whitespace through {ENV_NAME} or stdin;"
+            "This tool does not read private sessions."
         )
     return key

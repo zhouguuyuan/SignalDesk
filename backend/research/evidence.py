@@ -1,4 +1,4 @@
-"""证据引用校验，不把模型声称当作事实。"""
+"""Validate evidence citations without treating model claims as facts."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ def source_from_article(article: dict, *, excerpt_limit: int = 6000) -> Evidence
     url = str(article.get("url") or "")
     title = str(article.get("title") or "")
     if not article_id or not url:
-        raise ValueError("文章必须包含 id 和 url")
+        raise ValueError("Articles must include id and url")
     content = str(article.get("content") or "").strip()
     excerpt = (content or title)[:excerpt_limit]
     timestamp = article.get("retrieved_at") or article.get("discovered_at")

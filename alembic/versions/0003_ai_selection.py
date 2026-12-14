@@ -1,4 +1,4 @@
-"""增加独立选题结果，不改写原分数或人工业务数据。"""
+"""Add independent story-selection results without rewriting existing scores or manually maintained business data."""
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB

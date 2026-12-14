@@ -23,7 +23,7 @@ def test_parallel_claim_and_recovery(postgres):
     old=tasks[0]
     with db_session() as s:
         s.get(Job,old['id']).lease_until=now()-timedelta(seconds=1)
-        # 其他排队任务延后，确保下次领取回收该租约。
+        # Defer other queued jobs so the next claim reclaims this lease.
         for job in s.scalars(select(Job).where(Job.status=='queued')):
             job.run_after=now()+timedelta(hours=1)
     new=claim('restarted-worker')
@@ -41,7 +41,7 @@ def test_apply_failure_rolls_back(postgres):
     job=claim('test-worker')
     def fail(s,j):
         j.result={'should_not_commit':True}
-        raise ValueError('固定失败夹具')
+        raise ValueError('Deterministic failure fixture')
     with pytest.raises(ValueError):
         finish(job['id'],job['attempt_token'],{},fail)
     with db_session() as s:

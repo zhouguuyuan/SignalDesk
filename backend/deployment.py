@@ -1,4 +1,4 @@
-"""管理员只读部署快照；不执行采集、模型请求、迁移或文件遍历。"""
+"""Read-only administrator deployment snapshot without collection, model requests, migrations, or filesystem traversal."""
 from importlib import metadata
 import os
 import shutil
@@ -33,7 +33,7 @@ def snapshot():
             migration = list(session.execute(text('SELECT version_num FROM alembic_version')).scalars())
             queue = dict(session.execute(select(Job.status, func.count()).group_by(Job.status)).all())
     except SQLAlchemyError:
-        with_error = True  # 不把数据库 URL 或异常中的认证信息下发。
+        with_error = True  # Do not expose database URLs or credentials from exceptions.
     storage = get_settings().storage_dir
     disk = None
     try:
@@ -47,9 +47,9 @@ def snapshot():
         'mode': os.environ.get('SIGNALDESK_DEPLOYMENT_MODE', 'native-or-unknown'),
         'database': database, 'migration': migration, 'queue': queue,
         'checks_complete': not with_error, 'storage': {'exists': storage.is_dir(), 'disk': disk},
-        'worker': {'status': 'unknown', 'reason': '尚无独立 heartbeat producer，队列状态不能证明 worker 存活'},
-        'scheduler': {'status': 'unknown', 'reason': '尚无独立 heartbeat producer，API 健康不能证明 scheduler 存活'},
-        'backup': {'status': 'unknown', 'reason': '不扫描备份目录；成功备份不等于已验证恢复'},
+        'worker': {'status': 'unknown', 'reason': 'No independent heartbeat producer exists; queue state does not prove worker liveness'},
+        'scheduler': {'status': 'unknown', 'reason': 'No independent heartbeat producer exists; API health does not prove scheduler liveness'},
+        'backup': {'status': 'unknown', 'reason': 'Backup directories are not scanned; successful backup does not establish verified recovery'},
         'generation_verified': False,
         'commands': {
             'doctor': 'python3 scripts/deploy.py doctor --instance-dir /absolute/instance',

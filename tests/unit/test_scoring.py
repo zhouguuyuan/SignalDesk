@@ -76,7 +76,7 @@ def test_verified_high_score_can_notify_without_official_breaking():
 
     result = score_event(factors, "verified", selection=assess_selection("OpenAI introduces GPT-7"))
     assert result["notify"] is True
-    # 评分器只判断通知条件；实际送达状态由 Worker 更新。
+    # The scorer checks notification criteria only; the worker updates actual delivery status.
     assert result["status"] == "candidate"
 
 
@@ -114,7 +114,7 @@ def test_irregular_real_samples_do_not_use_regular_second_difference():
         {"value": 40, "at": datetime(2025, 1, 1, 3, tzinfo=timezone.utc).isoformat()},
     ]
     value, count = momentum(samples)
-    # 每小时增长率都是 10；普通二阶差分会误认为正在加速。
+    # The growth rate is 10 per hour throughout; ordinary second differences would incorrectly imply acceleration.
     assert value == 50
     assert count == 3
     accelerated = [dict(item) for item in samples]

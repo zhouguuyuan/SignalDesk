@@ -1,4 +1,4 @@
-"""区分既有网关额度与按量计费，保留请求别名和实际响应模型。"""
+"""Distinguish existing gateway quota from metered billing and retain requested aliases and actual response models."""
 from alembic import op
 import sqlalchemy as sa
 

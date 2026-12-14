@@ -1,4 +1,4 @@
-"""从实际 PPTX 生成预览，而不是让浏览器猜测最终排版。"""
+"""Generate previews from actual PPTX files rather than browser approximations of the final layout."""
 import asyncio
 from pathlib import Path
 import shutil
@@ -21,14 +21,14 @@ def _render_previews(root:Path)->dict:
                 'pdf','--outdir',str(temp),str(deck)],check=True,capture_output=True,timeout=120)
             pdf=temp/f'{orientation}.pdf'
             if not pdf.is_file():
-                raise RuntimeError('LibreOffice 未生成实际 PDF，不能提供 PPT 预览')
+                raise RuntimeError('LibreOffice did not generate an actual PDF; slide preview is unavailable')
             target=root/'previews'/orientation
             target.mkdir(parents=True,exist_ok=False)
             subprocess.run([poppler,'-png','-scale-to','1280','-r','96',str(pdf),str(target/'slide')],
                 check=True,capture_output=True,timeout=120)
             pages=list(target.glob('slide-*.png'))
             if not pages:
-                raise RuntimeError('PDF 未能生成实际页面图片')
+                raise RuntimeError('The PDF did not produce actual page images')
             for page in sorted(pages):
                 index=int(page.stem.rsplit('-',1)[1])-1
                 files.append({'kind':f'preview_{orientation}:{index}','path':str(page.resolve()),

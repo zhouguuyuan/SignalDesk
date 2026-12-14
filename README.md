@@ -11,7 +11,7 @@ A self-hosted workspace for source discovery, evidence-backed research, and pres
 [![CI](https://github.com/zhouguuyuan/SignalDesk/actions/workflows/ci.yml/badge.svg)](https://github.com/zhouguuyuan/SignalDesk/actions/workflows/ci.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Deployment](docs/deployment.md) · [Contributing](CONTRIBUTING.md) · [简体中文](README.zh-CN.md)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Deployment](docs/deployment.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -29,7 +29,14 @@ SignalDesk brings the early stages of editorial work into one place: collect pub
 
 ![SignalDesk workflow configuration and production stages](docs/assets/workflow-localhost.png)
 
-The workflow view brings model settings, budgets, topics, and output options together. The radar and production board handle discovery, topic ownership, and queued work. See the [workspace walkthrough](README.zh-CN.md#工作台怎么用).
+The workflow view brings model settings, budgets, topics, and output options together. The radar and production board handle discovery, topic ownership, and queued work.
+
+| Area | What you can do |
+| --- | --- |
+| Trend radar | Browse and search events, give interest feedback, open the original source, claim a topic, and start research |
+| Production board | Track production progress and inspect queued and failed background jobs |
+| Workflow | Configure models, budgets, the active topic, and output options; review the status of the whole pipeline |
+| Settings and extensions | Maintain sources and tags, and enable content output capabilities as needed |
 
 ## Quick start
 

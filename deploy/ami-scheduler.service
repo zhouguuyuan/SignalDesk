@@ -1,5 +1,5 @@
 [Unit]
-Description=AMI 采集调度器
+Description=SignalDesk collection scheduler
 After=network.target postgresql@18-main.service
 Requires=postgresql@18-main.service
 StartLimitIntervalSec=300

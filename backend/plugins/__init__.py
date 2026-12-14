@@ -1,6 +1,6 @@
-"""受信任部署插件协议与内置适配器。
+"""Trusted deployment plugin protocol and built-in adapters.
 
-插件配置只来自部署管理员提供的 manifest；普通 UI 只能选择已登记的 id。
+Plugin configuration comes only from administrator-provided deployment manifests; the regular UI selects registered IDs only.
 """
 from .registry import (
     PluginSpec,

@@ -1,1 +1,1 @@
-"""媒体文件处理与字幕对齐。"""
+"""Media processing and subtitle alignment."""

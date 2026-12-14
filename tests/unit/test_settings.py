@@ -1,4 +1,4 @@
-"""设置页使用运行时任务模型和费用前提，不暴露秘密值。"""
+"""Settings uses runtime task models and cost prerequisites without exposing secret values."""
 
 from contextlib import contextmanager
 from types import SimpleNamespace

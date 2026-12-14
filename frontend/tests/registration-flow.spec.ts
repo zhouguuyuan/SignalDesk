@@ -10,7 +10,7 @@ async function routeOptions(page: Page, options: { login_mode: 'key' | 'account'
   await page.route('**/api/auth/options', route => route.fulfill({ json: options }));
 }
 
-test('默认 key 模式保留单密钥登录', async ({ page }) => {
+test('Default key mode retains single-key sign-in', async ({ page }) => {
   await routeOptions(page, { login_mode: 'key', registration_enabled: false });
   let keyBody: unknown;
   await page.route('**/api/auth/key', async route => {
@@ -18,15 +18,15 @@ test('默认 key 模式保留单密钥登录', async ({ page }) => {
     await route.fulfill({ json: { user: { id: 'key-user', username: 'team', role: 'editor' }, csrf_token: 'csrf-key' } });
   });
   await page.goto('/login');
-  await expect(page.getByLabel('访问密钥')).toBeVisible();
-  await expect(page.getByLabel('用户名')).toHaveCount(0);
-  await page.getByLabel('访问密钥').fill('shared-key');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await expect(page.getByLabel('Access key')).toBeVisible();
+  await expect(page.getByLabel('Username')).toHaveCount(0);
+  await page.getByLabel('Access key').fill('shared-key');
+  await page.getByRole('button', { name: 'Open workspace' }).click();
   await expect.poll(() => keyBody).toEqual({ key: 'shared-key' });
   await expect(page).toHaveURL(/\/radar$/);
 });
 
-test('account 模式使用用户名密码登录', async ({ page }) => {
+test('Account mode signs in with a username and password', async ({ page }) => {
   await routeOptions(page, { login_mode: 'account', registration_enabled: false });
   let loginBody: unknown;
   await page.route('**/api/auth/login', async route => {
@@ -34,14 +34,14 @@ test('account 模式使用用户名密码登录', async ({ page }) => {
     await route.fulfill({ json: { user: { id: 'account-user', username: 'editor', role: 'editor' }, csrf_token: 'csrf-account' } });
   });
   await page.goto('/login');
-  await page.getByLabel('用户名').fill('editor');
-  await page.getByLabel('密码', { exact: true }).fill('correct horse battery staple');
-  await page.getByRole('button', { name: '登录工作台' }).click();
+  await page.getByLabel('Username').fill('editor');
+  await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
+  await page.getByRole('button', { name: 'Sign in to your workspace' }).click();
   await expect.poll(() => loginBody).toEqual({ username: 'editor', password: 'correct horse battery staple' });
   await expect(page).toHaveURL(/\/radar$/);
 });
 
-test('开放注册校验字段并在成功后使用 csrf 响应跳转', async ({ page }) => {
+test('Open registration validates fields and navigates using the successful CSRF response', async ({ page }) => {
   await routeOptions(page, { login_mode: 'account', registration_enabled: true });
   let registerBody: unknown;
   await page.route('**/api/auth/register', async route => {
@@ -52,35 +52,35 @@ test('开放注册校验字段并在成功后使用 csrf 响应跳转', async ({
   await page.route('**/api/tags', route => route.fulfill({ json: { items: [], preferences: { enabled: true, threshold: 0.85, exploration_rate: 0.1 } } }));
   await page.route('**/api/events**', route => route.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/login?register=1&next=/radar');
-  await expect(page.getByLabel('注册密钥')).toBeVisible();
-  await page.getByLabel('用户名').fill('new_user');
-  await page.getByLabel('密码', { exact: true }).fill('long-enough-password');
-  await page.getByLabel('确认密码').fill('different-password');
-  await page.getByLabel('注册密钥').fill('team-registration-key');
-  await page.getByRole('button', { name: '创建账号' }).click();
-  await expect(page.locator('form').getByRole('alert')).toContainText('两次输入的密码不一致');
-  await page.getByLabel('确认密码').fill('long-enough-password');
-  await page.getByRole('button', { name: '创建账号' }).click();
+  await expect(page.getByLabel('Registration key')).toBeVisible();
+  await page.getByLabel('Username').fill('new_user');
+  await page.getByLabel('Password', { exact: true }).fill('long-enough-password');
+  await page.getByLabel('Confirm password').fill('different-password');
+  await page.getByLabel('Registration key').fill('team-registration-key');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.locator('form').getByRole('alert')).toContainText('The passwords do not match');
+  await page.getByLabel('Confirm password').fill('long-enough-password');
+  await page.getByRole('button', { name: 'Create account' }).click();
   await expect.poll(() => registerBody).toEqual({ username: 'new_user', password: 'long-enough-password', registration_key: 'team-registration-key' });
   await expect(page).toHaveURL(/\/radar$/);
 });
 
-test('无效邀请码不伪装成功，关闭注册不显示注册表单', async ({ page }) => {
+test('Invalid registration keys remain failures and closed registration hides the form', async ({ page }) => {
   let registrationOpen = true;
   await page.route('**/api/auth/options', route => route.fulfill({ json: { login_mode: 'account', registration_enabled: registrationOpen } }));
-  await page.route('**/api/auth/register', route => route.fulfill({ status: 422, json: { detail: '注册密钥无效。' } }));
+  await page.route('**/api/auth/register', route => route.fulfill({ status: 422, json: { detail: 'Invalid registration key.' } }));
   await page.goto('/login?register=1');
-  await page.getByLabel('用户名').fill('valid_user');
-  await page.getByLabel('密码', { exact: true }).fill('long-enough-password');
-  await page.getByLabel('确认密码').fill('long-enough-password');
-  await page.getByLabel('注册密钥').fill('wrong-key');
-  await page.getByRole('button', { name: '创建账号' }).click();
-  await expect(page.locator('form').getByRole('alert')).toContainText('注册密钥无效');
+  await page.getByLabel('Username').fill('valid_user');
+  await page.getByLabel('Password', { exact: true }).fill('long-enough-password');
+  await page.getByLabel('Confirm password').fill('long-enough-password');
+  await page.getByLabel('Registration key').fill('wrong-key');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.locator('form').getByRole('alert')).toContainText('Invalid registration key');
   await expect(page).toHaveURL(/\/login\?register=1$/);
 
   registrationOpen = false;
   await page.reload();
-  await expect(page.getByLabel('注册密钥')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '凭注册密钥创建账号' })).toHaveCount(0);
-  await expect(page.getByLabel('用户名')).toBeVisible();
+  await expect(page.getByLabel('Registration key')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create an account with a registration key' })).toHaveCount(0);
+  await expect(page.getByLabel('Username')).toBeVisible();
 });

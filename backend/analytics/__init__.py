@@ -1,1 +1,1 @@
-"""发布反馈统计。"""
+"""Publication feedback statistics."""

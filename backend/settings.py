@@ -62,21 +62,21 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def valid_auth_modes(self):
         if self.registration_enabled and self.shared_key_only:
-            raise ValueError("registration_enabled 不能与 shared_key_only 同时启用")
+            raise ValueError("registration_enabled and shared_key_only cannot both be enabled")
         return self
 
     @field_validator("llm_mode")
     @classmethod
     def valid_llm_mode(cls, value):
         if value not in ("gateway_plan", "metered"):
-            raise ValueError("llm_mode 仅支持 gateway_plan 或 metered")
+            raise ValueError("llm_mode supports only gateway_plan or metered")
         return value
 
     @field_validator("notification_channel")
     @classmethod
     def valid_notification_channel(cls, value):
         if value not in ("ntfy", "feishu"):
-            raise ValueError("notification_channel 仅支持 ntfy 或 feishu")
+            raise ValueError("notification_channel supports only ntfy or feishu")
         return value
 
     @field_validator("ntfy_public_url")
@@ -88,7 +88,7 @@ class Settings(BaseSettings):
         url = urlsplit(value)
         if (url.scheme != "https" or not url.hostname or url.username or url.password
                 or url.query or url.fragment):
-            raise ValueError("ntfy_public_url 须为不含凭据、查询参数的 HTTPS 网页地址")
+            raise ValueError("ntfy_public_url must be an HTTPS web URL without credentials or query parameters")
         return value.rstrip("/")
 
     @field_validator("http_proxy", mode="before")

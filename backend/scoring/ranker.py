@@ -1,4 +1,4 @@
-"""确定性事件评分：七个业务因子、可空数据与可信度门槛。"""
+"""Deterministic event scoring with seven factors, nullable observations, and a credibility threshold."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ _CREDIBILITY = {"official": 100.0, "verified": 85.0, "confirmed": 80.0, "unconfi
 
 
 def load_scoring_config() -> dict[str, Any]:
-    """每次调用读取配置，确保运行时使用仓库配置而不是只读常量。"""
+    """Read configuration on each call so runtime behavior uses repository configuration rather than static constants."""
     path = ROOT / "config" / "scoring.yaml"
     try:
         with path.open(encoding="utf-8") as handle:
@@ -107,7 +107,7 @@ def load_scoring_config() -> dict[str, Any]:
     return config
 
 
-# 对外保留默认权重；score_event 每次读取 scoring.yaml 的实际配置。
+# Expose default weights for compatibility; score_event reads actual scoring.yaml configuration on every call.
 WEIGHTS = dict(_DEFAULT_CONFIG["weights"])
 
 
@@ -125,14 +125,14 @@ def score_event(
     factors: dict[str, Any] | None, credibility: str | None, official_breaking: bool = False,
     *, selection: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """返回分数与覆盖率；可信度是通知门槛，不是七因子之一。"""
+    """Return a score and coverage; credibility is a notification gate, not one of the seven factors."""
     config = load_scoring_config()
     weights = config["weights"]
     supplied = dict(factors or {})
     values: dict[str, float | None] = {}
     for name in _FACTOR_NAMES:
         value = supplied.get(name)
-        # 动量只有三个真实有效采样点才可计算；不足时明确保持 null。
+        # Compute momentum only with three actual valid samples; otherwise retain null explicitly.
         if name == "momentum":
             samples = supplied.get("momentum_samples", supplied.get("samples"))
             if not isinstance(samples, (int, float)) or samples < 3:
@@ -143,7 +143,7 @@ def score_event(
     if present_weight <= 0:
         score = None
         score_status = "unknown"
-        reason = "没有可用评分因子"
+        reason = "No scoring factors available"
     else:
         score = round(
             sum(weights[name] * value for name, value in values.items() if value is not None)
@@ -159,8 +159,8 @@ def score_event(
             score_status = "low"
         else:
             score_status = "ignore"
-        reason = f"覆盖率 {coverage:.0%}；按配置权重计算"
-    # 保留参数兼容旧调用方，但官方/发布关键词不再提供准入绕过。
+        reason = f"Coverage {coverage:.0%}; calculated using configured weights"
+    # Retain parameters for legacy callers, but official/release keywords no longer bypass eligibility.
     from backend.scoring.selection import notification_allowed
 
     notify = notification_allowed(
@@ -168,10 +168,10 @@ def score_event(
         str(credibility or "unknown").lower(), config=config,
     )
     if selection:
-        reason += "；" + str(selection.get("reason", ""))
+        reason += "; " + str(selection.get("reason", ""))
     if official_breaking:
-        reason += "；发布类关键词不提供免检通路"
-    # ranker 只产生统一生命周期的观察/候选/归档状态；通知由 service 在成功入队后推进。
+        reason += "; release keywords do not bypass checks"
+    # The ranker produces only observing/candidate/archived lifecycle states; the service advances notifications after successful enqueueing.
     lifecycle_status = (
         "observing"
         if score is None or score_status == "low"

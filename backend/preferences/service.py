@@ -1,4 +1,4 @@
-"""确定性内容标签与可重建的轻量团队兴趣画像。"""
+"""Deterministic content tags and a lightweight, rebuildable team interest profile."""
 from __future__ import annotations
 
 import hashlib
@@ -19,29 +19,29 @@ from backend.pipeline.topics import active_topic, topic_tag_slugs
 UNKNOWN_SLUG = "unknown"
 DEFAULT_POLICY = {"enabled": True, "threshold": 0.85, "exploration_rate": 0.1}
 
-# 别名是普通文本而非正则；必须足够具体，避免泛化的 AI 字样污染所有主题画像。
+# Aliases are multilingual input data, matched as plain text rather than regex; keep them specific so generic AI terms do not contaminate every topic profile.
 SEED_TAGS = (
-    {"slug": "model-release", "name": "模型发布", "description": "新模型、模型版本或权重发布", "aliases": ["模型发布", "model release", "foundation model", "language model"]},
-    {"slug": "reasoning-models", "name": "推理模型", "description": "推理模型与推理能力", "aliases": ["推理模型", "reasoning model", "reasoning models"]},
-    {"slug": "ai-agents", "name": "AI Agent", "description": "智能体、代理和自主工具调用", "aliases": ["智能体", "AI agent", "AI agents", "autonomous agent"]},
-    {"slug": "ai-coding", "name": "AI 编程", "description": "编程助手、代码生成与软件工程 AI", "aliases": ["AI 编程", "code generation", "coding assistant", "AI coding"]},
-    {"slug": "multimodal", "name": "多模态", "description": "文本、图像、音频、视频等多模态能力", "aliases": ["多模态", "multimodal"]},
-    {"slug": "image-generation", "name": "图像生成", "description": "图像生成、编辑和视觉创作模型", "aliases": ["图像生成", "图片生成", "image generation", "text-to-image"]},
-    {"slug": "video-generation", "name": "视频生成", "description": "视频生成与视频编辑模型", "aliases": ["视频生成", "video generation", "text-to-video"]},
-    {"slug": "voice-audio", "name": "语音与音频", "description": "语音识别、合成和音频模型", "aliases": ["语音识别", "语音合成", "音频模型", "speech synthesis", "audio model"]},
-    {"slug": "robotics", "name": "机器人", "description": "机器人硬件、控制与具身智能", "aliases": ["机器人", "具身智能", "robotics", "embodied intelligence"]},
-    {"slug": "autonomous-driving", "name": "自动驾驶", "description": "自动驾驶与辅助驾驶技术", "aliases": ["自动驾驶", "辅助驾驶", "autonomous driving", "self-driving"]},
-    {"slug": "open-source-models", "name": "开源模型", "description": "开源模型与开放权重生态", "aliases": ["开源模型", "开放权重", "open source model", "open weights"]},
-    {"slug": "training-finetuning", "name": "训练与微调", "description": "预训练、训练方法与微调技术", "aliases": ["模型训练", "微调", "fine-tuning", "model training", "pretraining"]},
-    {"slug": "inference-deployment", "name": "推理部署", "description": "推理服务、部署和模型运行时", "aliases": ["推理部署", "模型部署", "inference deployment", "model serving", "inference server"]},
-    {"slug": "chips-compute", "name": "芯片算力", "description": "AI 芯片、算力和数据中心基础设施", "aliases": ["AI 芯片", "算力", "AI chip", "AI accelerator", "compute cluster"]},
-    {"slug": "ai-products", "name": "AI 应用产品", "description": "面向用户的 AI 应用和产品", "aliases": ["AI 应用", "AI 产品", "AI application", "AI product"]},
-    {"slug": "benchmarks", "name": "评测与基准", "description": "模型评测、基准和排行榜", "aliases": ["模型评测", "基准测试", "benchmark", "model evaluation", "leaderboard"]},
-    {"slug": "frontier-research", "name": "前沿研究", "description": "人工智能前沿论文和研究进展", "aliases": ["前沿研究", "AI 研究", "AI research", "machine learning research"]},
-    {"slug": "business-funding", "name": "商业与融资", "description": "AI 公司商业动态、投资和融资", "aliases": ["AI 融资", "人工智能公司", "AI funding", "AI startup", "acquisition"]},
-    {"slug": "safety-alignment", "name": "安全与对齐", "description": "模型安全、治理和对齐研究", "aliases": ["AI 安全", "模型对齐", "AI safety", "alignment", "model safety"]},
-    {"slug": "policy-copyright", "name": "政策与版权", "description": "人工智能监管、政策和版权问题", "aliases": ["AI 政策", "人工智能监管", "AI regulation", "AI copyright", "copyright"]},
-    {"slug": UNKNOWN_SLUG, "name": "待分类", "description": "尚未命中主题标签的内容", "aliases": [], "is_system": True},
+    {"slug": "model-release", "name": "Model releases", "description": "New models, model versions, or weight releases", "aliases": ["模型发布", "model release", "foundation model", "language model"]},
+    {"slug": "reasoning-models", "name": "Reasoning models", "description": "Reasoning models and capabilities", "aliases": ["推理模型", "reasoning model", "reasoning models"]},
+    {"slug": "ai-agents", "name": "AI Agent", "description": "Agents and autonomous tool use", "aliases": ["智能体", "AI agent", "AI agents", "autonomous agent"]},
+    {"slug": "ai-coding", "name": "AI coding", "description": "Coding assistants, code generation, and AI for software engineering", "aliases": ["AI 编程", "code generation", "coding assistant", "AI coding"]},
+    {"slug": "multimodal", "name": "Multimodal", "description": "Multimodal capabilities across text, images, audio, and video", "aliases": ["多模态", "multimodal"]},
+    {"slug": "image-generation", "name": "Image generation", "description": "Models for image generation, editing, and visual creation", "aliases": ["图像生成", "图片生成", "image generation", "text-to-image"]},
+    {"slug": "video-generation", "name": "Video generation", "description": "Video generation and editing models", "aliases": ["视频生成", "video generation", "text-to-video"]},
+    {"slug": "voice-audio", "name": "Speech and audio", "description": "Speech recognition, synthesis, and audio models", "aliases": ["语音识别", "语音合成", "音频模型", "speech synthesis", "audio model"]},
+    {"slug": "robotics", "name": "Robotics", "description": "Robot hardware, control, and embodied intelligence", "aliases": ["机器人", "具身智能", "robotics", "embodied intelligence"]},
+    {"slug": "autonomous-driving", "name": "Autonomous driving", "description": "Autonomous and assisted driving technologies", "aliases": ["自动驾驶", "辅助驾驶", "autonomous driving", "self-driving"]},
+    {"slug": "open-source-models", "name": "Open-source models", "description": "Open-source models and the open-weights ecosystem", "aliases": ["开源模型", "开放权重", "open source model", "open weights"]},
+    {"slug": "training-finetuning", "name": "Training and fine-tuning", "description": "Pretraining, training methods, and fine-tuning", "aliases": ["模型训练", "微调", "fine-tuning", "model training", "pretraining"]},
+    {"slug": "inference-deployment", "name": "Inference and deployment", "description": "Inference services, deployment, and model runtimes", "aliases": ["推理部署", "模型部署", "inference deployment", "model serving", "inference server"]},
+    {"slug": "chips-compute", "name": "Chips and compute", "description": "AI chips, compute, and data center infrastructure", "aliases": ["AI 芯片", "算力", "AI chip", "AI accelerator", "compute cluster"]},
+    {"slug": "ai-products", "name": "AI applications", "description": "User-facing AI applications and products", "aliases": ["AI 应用", "AI 产品", "AI application", "AI product"]},
+    {"slug": "benchmarks", "name": "Evaluation and benchmarks", "description": "Model evaluation, benchmarks, and leaderboards", "aliases": ["模型评测", "基准测试", "benchmark", "model evaluation", "leaderboard"]},
+    {"slug": "frontier-research", "name": "Frontier research", "description": "Frontier AI papers and research developments", "aliases": ["前沿研究", "AI 研究", "AI research", "machine learning research"]},
+    {"slug": "business-funding", "name": "Business and funding", "description": "AI company developments, investment, and funding", "aliases": ["AI 融资", "人工智能公司", "AI funding", "AI startup", "acquisition"]},
+    {"slug": "safety-alignment", "name": "Safety and alignment", "description": "Model safety, governance, and alignment research", "aliases": ["AI 安全", "模型对齐", "AI safety", "alignment", "model safety"]},
+    {"slug": "policy-copyright", "name": "Policy and copyright", "description": "AI regulation, policy, and copyright", "aliases": ["AI 政策", "人工智能监管", "AI regulation", "AI copyright", "copyright"]},
+    {"slug": UNKNOWN_SLUG, "name": "Unclassified", "description": "Content that has not matched a topic tag yet", "aliases": [], "is_system": True},
 )
 
 
@@ -62,7 +62,7 @@ def _normalise_alias(alias: str) -> str:
 
 def _alias_pattern(alias: str) -> re.Pattern[str]:
     escaped = re.escape(_normalise_alias(alias))
-    # 英文别名需限制词边界，同时保留 Unicode 短语匹配。
+    # Require word boundaries for English aliases while preserving Unicode phrase matching.
     if re.search(r"[a-z]", alias, re.IGNORECASE):
         return re.compile(rf"(?<![A-Za-z0-9_]){escaped}(?![A-Za-z0-9_])", re.IGNORECASE)
     return re.compile(escaped, re.IGNORECASE)
@@ -96,10 +96,10 @@ def _profile_map(tags: Iterable[Any]) -> dict[str, dict[str, Any]]:
 
 
 def seed_tags(session) -> None:
-    """只插入缺失种子，不覆盖管理员已维护的标签。
+    """Insert only missing seeds without overwriting tags maintained by administrators.
 
-    AI 历史种子始终保留；非 AI profile 额外插入带 ``topic-`` 前缀的稳定标签，
-    因而不会覆盖人工标签或迁移 0004 已存在的 AI 标签。
+    Retain historical AI seeds; non-AI profiles additionally insert stable tags with a ``topic-`` prefix,
+    so manually maintained tags and existing AI tags from migration 0004 are not overwritten.
     """
     existing = set(session.scalars(select(Tag.slug)))
     seeds = [dict(seed) for seed in SEED_TAGS]
@@ -109,20 +109,20 @@ def seed_tags(session) -> None:
         seeds.append({
             "slug": slug,
             "name": name,
-            "description": f"活动主题：{name}",
+            "description": f"Active topic: {name}",
             "aliases": list(dict.fromkeys([name, *aliases])),
             "is_system": False,
         })
     missing = [dict(seed, base_weight=1.0, blocked=False, is_system=seed.get("is_system", False))
                for seed in seeds if seed["slug"] not in existing]
     if missing:
-        # 首次访问也可能并发；唯一 slug 的 upsert 不覆盖人工编辑。
+        # Initial access may be concurrent; unique-slug upserts must not overwrite manual edits.
         session.execute(insert(Tag).values(missing).on_conflict_do_nothing(index_elements=[Tag.slug]))
     session.flush()
 
 
 def load_tags(session) -> list[dict[str, Any]]:
-    """用一次聚合查询加载标签与当前团队画像。"""
+    """Load tags and the current team profile with one aggregate query."""
     seed_tags(session)
     rows = session.execute(
         select(
@@ -137,7 +137,7 @@ def load_tags(session) -> list[dict[str, Any]]:
     ).all()
     result = []
     for tag, positive, negative in rows:
-        # 待分类只是路由桶，不能把所有未知新闻作为一个可学习的主题。
+        # Unclassified is a routing bucket; unknown stories must not become one learnable topic.
         if tag.slug == UNKNOWN_SLUG or tag.is_system:
             p, n = 0.0, 0.0
         else:
@@ -163,7 +163,7 @@ def load_tags(session) -> list[dict[str, Any]]:
 
 
 def classify(title: str, content: str, tags: Iterable[Any]) -> list[str]:
-    """只用标题和导语分类，最多返回三个具体主题标签。"""
+    """Classify only the title and lead, returning at most three specific topic tags."""
     tags = list(tags)
     profile = active_topic()
     if not profile.is_ai:
@@ -183,10 +183,10 @@ def classify(title: str, content: str, tags: Iterable[Any]) -> list[str]:
             if normal and _alias_pattern(normal).search(text):
                 hits.append(normal)
         if hits:
-            # 较长的具体短语优先，避免宽泛别名挤掉其他真实主题。
+            # Prefer longer, specific phrases so broad aliases do not crowd out other genuine topics.
             strength = sum(min(len(hit), 80) for hit in hits) + 20 * len(hits)
             matches.append((strength, max(map(len, hits)), str(_tag_value(tag, "id")), bool(_tag_value(tag, "blocked", False))))
-    # 复用选题规则识别明确模型发布，而不是把 GPT/公司名本身当作发布。
+    # Reuse editorial rules to identify explicit model releases rather than treating GPT or a company name alone as a release.
     from backend.scoring.selection import assess_selection
 
     if assess_selection(title, content)["category"] == "model_release":
@@ -237,24 +237,24 @@ def _interest(tag_ids: list[str], tags: Iterable[Any], key: str, policy: dict[st
             blocked = True
         normal.append((str(tag_id), max(0.0, float(shares.get(str(tag_id), 0.0))), float(tag.get("weight", tag.get("base_weight", 1.0)))))
     if blocked and policy["enabled"]:
-        return {"interest_score": 0.0, "interest_allowed": False, "interest_reason": "命中已屏蔽标签", "exploring": False}
+        return {"interest_score": 0.0, "interest_allowed": False, "interest_reason": "Matched a blocked tag", "exploring": False}
     if not normal:
         score = 0.0
-        reason = "尚未学习标签偏好，请先补分类"
+        reason = "No tag preferences learned yet; add classification first"
     else:
         denominator = sum(share for _, share, _ in normal) or len(normal)
         score = sum(share * weight for _, share, weight in normal) / denominator
-        reason = "按标签权重加权"
+        reason = "Weighted by tag preferences"
         if unknown:
-            reason += "；含待分类标签"
+            reason += "; includes an unclassified tag"
     exploring = policy["enabled"] and _bucket(key) < policy["exploration_rate"] and (not normal or score < policy["threshold"])
     allowed = not policy["enabled"] or (bool(normal) and score >= policy["threshold"]) or exploring
     if not policy["enabled"]:
-        reason = "兴趣筛选已关闭"
+        reason = "Interest filtering is disabled"
     elif exploring:
-        reason += "；稳定探索样本"
+        reason += "; stable exploration sample"
     elif not allowed:
-        reason += "；低于准入阈值"
+        reason += "; below the eligibility threshold"
     return {"interest_score": round(score, 8), "interest_allowed": allowed, "interest_reason": reason, "exploring": exploring}
 
 
@@ -263,10 +263,10 @@ def evaluate_interest(tag_ids: list[str], tags: Iterable[Any], key: str, policy:
 
 
 def set_event_tags(session, event_id: str, tag_ids: list[str], merge: bool = False) -> None:
-    """原子替换或合并事件标签，并将归因份额归一化。"""
+    """Atomically replace or merge event tags and normalize attribution shares."""
     event = session.scalar(select(Event).where(Event.id == event_id).with_for_update())
     if not event:
-        raise ValueError("事件不存在")
+        raise ValueError("Event not found")
     seed_tags(session)
     profile = _profile_map(session.scalars(select(Tag)).all())
     requested = [str(tag_id) for tag_id in (tag_ids or [])]
@@ -279,17 +279,17 @@ def set_event_tags(session, event_id: str, tag_ids: list[str], merge: bool = Fal
         if unknown:
             requested = [unknown]
     if any(tag_id not in profile for tag_id in requested):
-        raise ValueError("包含不存在的标签")
+        raise ValueError("Includes a nonexistent tag")
     unknown_ids = [tag_id for tag_id in requested if profile[tag_id].get("slug") == UNKNOWN_SLUG]
     normal_ids = [tag_id for tag_id in requested if tag_id not in unknown_ids]
     if merge and normal_ids:
         unknown_ids = []
-        # 新来源扩充标签时控制归因范围，屏蔽标签优先，不能被截断隐藏。
+        # Limit attribution scope when new sources add tags; blocked tags take precedence and must not be hidden by truncation.
         normal_ids = sorted(normal_ids, key=lambda tag_id: (not profile[tag_id].get("blocked"), tag_id))[:3]
     elif unknown_ids and normal_ids:
-        raise ValueError("待分类不能与主题标签混合")
+        raise ValueError("Unclassified cannot be combined with topic tags")
     if len(normal_ids) > 3:
-        raise ValueError("普通标签最多三个")
+        raise ValueError("At most three regular tags are allowed")
     session.execute(delete(EventTag).where(EventTag.event_id == event_id))
     selected = unknown_ids[:1] or normal_ids
     share = 1.0 / len(selected)
@@ -298,7 +298,7 @@ def set_event_tags(session, event_id: str, tag_ids: list[str], merge: bool = Fal
 
 
 def event_interest_query(tags: Iterable[Any], policy: dict[str, Any] | None):
-    """构造分页前计算、筛选和排序兴趣的 SQL 子查询。"""
+    """Build a SQL subquery that computes, filters, and ranks interest before pagination."""
     policy = _policy(policy)
     tag_rows = list(tags)
     if tag_rows:
@@ -343,12 +343,12 @@ def event_interest_query(tags: Iterable[Any], policy: dict[str, Any] | None):
     exploring = literal(policy["enabled"]) & (~event_rows.c.has_blocked) & ((unknown | (score < policy["threshold"])) & (bucket < policy["exploration_rate"]))
     allowed = literal(not policy["enabled"]) | ((~event_rows.c.has_blocked) & (((~unknown) & (score >= policy["threshold"])) | exploring))
     reason = case(
-        (literal(not policy["enabled"]), literal("兴趣筛选已关闭")),
-        (event_rows.c.has_blocked, literal("命中已屏蔽标签")),
-        (exploring, literal("稳定探索样本")),
-        (unknown, literal("尚未学习标签偏好，请先补分类")),
-        (score < policy["threshold"], literal("低于准入阈值")),
-        else_=literal("按标签权重加权"),
+        (literal(not policy["enabled"]), literal("Interest filtering is disabled")),
+        (event_rows.c.has_blocked, literal("Matched a blocked tag")),
+        (exploring, literal("Stable exploration sample")),
+        (unknown, literal("No tag preferences learned yet; add classification first")),
+        (score < policy["threshold"], literal("Below the eligibility threshold")),
+        else_=literal("Weighted by tag preferences"),
     )
     return select(
         event_rows.c.event_id,

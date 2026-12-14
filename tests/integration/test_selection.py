@@ -1,4 +1,5 @@
-"""隔离 PostgreSQL 的真实采集→筛选→API→通知执行链；外发 transport 为本地替身。"""
+# Deliberate multilingual input coverage; product copy and test descriptions are English.
+"""Real collection-to-selection-to-API-to-notification chain in isolated PostgreSQL; the outbound transport is a local test double."""
 import asyncio
 from types import SimpleNamespace
 
@@ -24,7 +25,7 @@ def test_collector_to_selected_api_and_actual_notify_execution(postgres, monkeyp
     async def collect(*args):
         return CollectionResult(articles=[
             ArticleInput(url="https://example.test/model", title="OpenAI introduces GPT-7",
-                         content="A new reasoning model is available. 固定测试资料，非新闻。"),
+                         content="A new reasoning model is available. Synthetic test material, not news."),
             ArticleInput(url="https://example.test/noise", title="微信鸿蒙版 App 获 8.0.24.37 邀测升级"),
             ArticleInput(url="https://example.test/guide", title="GPT-7 使用教程"),
         ], cursor={"fixture": "advanced"})
@@ -50,7 +51,7 @@ def test_collector_to_selected_api_and_actual_notify_execution(postgres, monkeyp
     from backend.settings import get_settings
     get_settings.cache_clear()
     result = asyncio.run(service.collect_and_ingest("fixture"))
-    # 教程没有可学习主题，且不在稳定探索桶内；新兴趣准入也不会保存它。
+    # The tutorial has no learnable topic and is outside the stable exploration bucket; interest admission does not save it either.
     assert result["created"] == 1 and result["filtered"] == 2
     assert len(result["notifications"]) == 1
     with db_session() as session:
@@ -71,9 +72,9 @@ def test_collector_to_selected_api_and_actual_notify_execution(postgres, monkeyp
         app.dependency_overrides.pop(current_user, None)
     asyncio.run(run_one(queue.claim("fixture-worker")))
     assert len(calls) == 1
-    # 完全重复采集不重发，不重跑 embedding。
+    # Exact duplicate collection neither resends notifications nor reruns embeddings.
     async def forbidden(*args, **kwargs):
-        raise AssertionError("重复文章不应调用外部语义服务")
+        raise AssertionError("Duplicate articles must not call external semantic services")
     monkeypatch.setattr(service, "_embedding_for_status", forbidden)
     again = asyncio.run(service.collect_and_ingest("fixture"))
     assert again["notifications"] == [] and again["deduplicated"] == 1
@@ -87,7 +88,7 @@ def test_historical_reassessment_preserves_work_and_pagination(postgres):
         session.flush()
         noise = Event(title="微信鸿蒙版 App 获 8.0.24.37 邀测升级", score=100,
                       score_coverage=.1, factors={"timeliness": 100}, status="candidate")
-        protected = Event(title="既有人工制作，不允许策略覆盖", owner_id=member.id, status="producing", revision=4)
+        protected = Event(title="Existing manually produced content must not be overwritten by policy", owner_id=member.id, status="producing", revision=4)
         models = [Event(title=f"Acme releases a new foundation model {i}") for i in range(3)]
         session.add_all([noise, protected, *models])
         session.flush()
@@ -107,7 +108,7 @@ def test_historical_reassessment_preserves_work_and_pagination(postgres):
         assert protected.status == "producing" and protected.owner_id
         assert session.scalar(select(func.count()).select_from(Job)) == 0
         assert session.scalar(select(func.count()).select_from(EventSnapshot)) == 0
-    # 与升级说明一致：历史选题重评后补标签，再启用兴趣筛选。
+    # Follow the upgrade guide: reassess historical topics, add tags, then enable interest filtering.
     backfill_tags(batch_size=2)
     app.dependency_overrides[current_user] = lambda: SimpleNamespace(id="fixture", role="admin")
     try:
@@ -140,7 +141,7 @@ def test_policy_only_score_increase_does_not_backfill_historical_notifications(p
     async def collect(*args):
         return CollectionResult(articles=[item], cursor={})
     async def forbidden(*args, **kwargs):
-        raise AssertionError("历史重复文章不应调用外部服务")
+        raise AssertionError("Historical duplicate articles must not call external services")
     monkeypatch.setattr(service, "collect_source", collect)
     monkeypatch.setattr(service, "_embedding_for_status", forbidden)
     result = asyncio.run(service.collect_and_ingest("existing"))
@@ -159,10 +160,10 @@ def test_old_queued_notification_is_rejected_before_transport(postgres, monkeypa
         job = queue.enqueue(session, "notify", {"revision": 1}, f"notify:{event.id}:1", event.id)
         job_id = job.id
     async def forbidden(*args, **kwargs):
-        raise AssertionError("旧低质任务不能触发外部通知")
+        raise AssertionError("Stale low-quality jobs must not trigger external notifications")
     monkeypatch.setattr("backend.notifications.ntfy.notify", forbidden)
     asyncio.run(run_one(queue.claim("fixture-worker")))
     with db_session() as session:
         job = session.get(Job, job_id)
-        assert job.status == "failed" and "AI 主题" in job.error
+        assert job.status == "failed" and "AI-topic" in job.error
         assert job.attempts == 1

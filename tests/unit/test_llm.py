@@ -64,17 +64,17 @@ async def test_gateway_without_key_records_actual_route_and_unknown_cost(monkeyp
         return httpx.Response(200, headers={"x-gateway-provider": "plan", "x-gateway-model": "actual-model"}, json={"choices": [{"message": {"content": '{"ok":true}'}}]})
     original = httpx.AsyncClient
     monkeypatch.setattr(client.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handle)))
-    assert await client.complete_json("task", "只输出JSON", {}) == {"ok": True}
+    assert await client.complete_json("task", "Output JSON only", {}) == {"ok": True}
     assert finished["provider"] == "plan" and finished["model"] == "actual-model"
     assert finished["input_tokens"] is None and finished["estimated_cost"] is None
-    with pytest.raises(NotConfigured, match="Embedding"):
-        await client.embed_text("固定测试")
+    with pytest.raises(NotConfigured, match="does not provide embeddings"):
+        await client.embed_text("Fixed test fixture")
 
 
 def test_external_calls_require_budget_and_prices():
-    with pytest.raises(NotConfigured, match="预算"):
+    with pytest.raises(NotConfigured, match="budget"):
         client._require_billing(_settings(llm_daily_budget_usd=0))
-    with pytest.raises(NotConfigured, match="价格"):
+    with pytest.raises(NotConfigured, match="prices"):
         client._require_billing(_settings(llm_output_per_million_usd=None))
 
 

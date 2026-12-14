@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const user = { user: { id: 'test-user', username: '测试编辑', role: 'editor' }, csrf_token: 'test-only-csrf' };
+const user = { user: { id: 'test-user', username: 'Test editor', role: 'editor' }, csrf_token: 'test-only-csrf' };
 
 async function routeSession(page: Page) {
   await page.route('**/api/auth/me', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(user) }));
@@ -10,39 +10,39 @@ async function routeSession(page: Page) {
 }
 
 test.describe('production flow', () => {
-  test('登录后显示真实空态而不是演示事件', async ({ page }) => {
+  test('After sign-in the page shows a real empty state instead of demo events', async ({ page }) => {
     await routeSession(page);
     await page.route('**/api/events**', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) }));
     await page.goto('/login');
-    await page.getByLabel('用户名').fill('测试编辑');
-    await page.getByLabel('密码').fill('password');
-    await page.getByRole('button', { name: '登录工作台', exact: true }).click();
+    await page.getByLabel('Username').fill('Test editor');
+    await page.getByLabel('Password').fill('password');
+    await page.getByRole('button', { name: 'Sign in to your workspace', exact: true }).click();
     await expect(page).toHaveURL(/\/radar$/);
-    await expect(page.getByText('还没有可显示的事件')).toBeVisible();
+    await expect(page.getByText('No events to display yet')).toBeVisible();
     await expect(page.getByRole('row')).toHaveCount(0);
   });
 
-  test('API 离线时呈现错误与重试，而不是伪造任务', async ({ page }) => {
+  test('An offline API shows an error and Retry instead of fabricated tasks', async ({ page }) => {
     await routeSession(page);
-    await page.route('**/api/events**', async (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: '后端未启动' }) }));
+    await page.route('**/api/events**', async (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Backend is not running' }) }));
     await page.goto('/radar');
-    await expect(page.getByText('暂时无法加载')).toBeVisible();
-    await expect(page.getByText('后端未启动')).toBeVisible();
-    await expect(page.getByRole('button', { name: '重试' })).toBeVisible();
+    await expect(page.getByText('Unable to load right now')).toBeVisible();
+    await expect(page.getByText('Backend is not running')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   });
 
-  test('移动布局没有横向页面滚动', async ({ page }) => {
+  test('The mobile layout has no horizontal page scroll', async ({ page }) => {
     await routeSession(page);
     await page.route('**/api/events**', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) }));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/radar');
-    await expect(page.getByRole('heading', { name: '趋势雷达', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Trend radar', exact: true })).toBeVisible();
     const widths = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
     expect(widths.scroll).toBeLessThanOrEqual(widths.viewport);
     await page.screenshot({ path: 'test-results/radar-mobile.png', fullPage: true });
   });
 
-  test('设置读取真实契约并以 weights 字段提交评分', async ({ page }) => {
+  test('Settings reads the real contract and submits scoring through the weights field', async ({ page }) => {
     await routeSession(page);
     const weights = { relevance: .15, importance: .2, momentum: .15, information_gap: .25, timeliness: .1, virality: .1, producibility: .05 };
     let saved = false;
@@ -53,24 +53,24 @@ test.describe('production flow', () => {
       await route.fulfill({ json: { weights } });
     });
     await page.goto('/settings');
-    await page.getByRole('button', { name: '评分权重', exact: true }).click();
+    await page.getByRole('button', { name: 'Scoring weights', exact: true }).click();
     await expect(page.getByRole('slider')).toHaveCount(7);
-    await page.getByRole('button', { name: '保存权重' }).click();
+    await page.getByRole('button', { name: 'Save weights' }).click();
     await expect.poll(() => saved).toBe(true);
-    await expect(page.getByText('评分权重已保存。')).toBeVisible();
+    await expect(page.getByText('Scoring weights saved.')).toBeVisible();
   });
 
-  test('编辑分镜后渲染会先保存新版本', async ({ page }) => {
+  test('Rendering after editing a storyboard saves a new version first', async ({ page }) => {
     await routeSession(page);
-    const scene = (seconds: number) => ({ id: 'one', duration_seconds: seconds, layout: 'overview', headline: '固定测试标题', narration: '固定测试口播', bullets: [], source_ids: ['source-fixture'], fact_ids: ['fact-fixture'], visual: {} });
-    let plan = { event_id: 'event-fixture', report_id: 'report-fixture', title: '固定测试计划', hook: '固定测试', variants: { '60s': { duration_seconds: 60, scenes: [scene(60)] }, '90s': { duration_seconds: 90, scenes: [scene(90)] }, '5min': { duration_seconds: 300, scenes: [scene(300)] } } };
+    const scene = (seconds: number) => ({ id: 'one', duration_seconds: seconds, layout: 'overview', headline: 'Fixed test headline', narration: 'Fixed test narration', bullets: [], source_ids: ['source-fixture'], fact_ids: ['fact-fixture'], visual: {} });
+    let plan = { event_id: 'event-fixture', report_id: 'report-fixture', title: 'Fixed test planning', hook: 'Fixed test hook', variants: { '60s': { duration_seconds: 60, scenes: [scene(60)] }, '90s': { duration_seconds: 90, scenes: [scene(90)] }, '5min': { duration_seconds: 300, scenes: [scene(300)] } } };
     let saved = false, rendered = false;
-    await page.route('**/api/events/event-fixture', route => route.fulfill({ json: { event: { id: 'event-fixture', title: '固定测试事件', status: 'ready', score: 90 }, project: { id: 'project-fixture', current_version: saved ? 2 : 1 }, plan, articles: [], snapshots: [], report: { event_id: 'event-fixture', summary: '固定测试报告', sources: [{ id: 'source-fixture', title: '固定测试来源', url: 'https://example.org', excerpt: '固定测试原文' }] }, jobs: [], artifacts: rendered ? [{ id: 'preview-fixture', kind: 'preview_landscape:1', stale: false }, { id: 'bundle-fixture', kind: 'bundle', stale: false }] : [] } }));
-    // 此 PNG 仅测试图片路由连接；真实排版另由 PPT 转图验证。
+    await page.route('**/api/events/event-fixture', route => route.fulfill({ json: { event: { id: 'event-fixture', title: 'Fixed test event', status: 'ready', score: 90 }, project: { id: 'project-fixture', current_version: saved ? 2 : 1 }, plan, articles: [], snapshots: [], report: { event_id: 'event-fixture', summary: 'Synthetic test report', sources: [{ id: 'source-fixture', title: 'Synthetic test source', url: 'https://example.org', excerpt: 'Synthetic source text' }] }, jobs: [], artifacts: rendered ? [{ id: 'preview-fixture', kind: 'preview_landscape:1', stale: false }, { id: 'bundle-fixture', kind: 'bundle', stale: false }] : [] } }));
+    // This PNG only exercises the image route; real layout is verified separately by rendering slides to images.
     await page.route('**/api/artifacts/preview-fixture/preview', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') }));
     await page.route('**/api/projects/project-fixture/plan', async route => {
       const body = route.request().postDataJSON(); expect(body.expected_version).toBe(1);
-      expect(body.plan.variants['90s'].scenes[0].narration).toBe('编辑后的固定测试口播'); saved = true; plan = body.plan;
+      expect(body.plan.variants['90s'].scenes[0].narration).toBe('Edited fixed test narration'); saved = true; plan = body.plan;
       await route.fulfill({ json: { version: 2, plan: body.plan } });
     });
     await page.route('**/api/projects/project-fixture/render', async route => {
@@ -78,35 +78,35 @@ test.describe('production flow', () => {
       await route.fulfill({ json: { job_id: 'fixture-render', status: 'queued' } });
     });
     await page.goto('/factory/project-fixture?event=event-fixture');
-    await page.getByLabel('口播', { exact: true }).fill('编辑后的固定测试口播');
-    await page.getByRole('button', { name: '开始渲染' }).click();
+    await page.getByLabel('Narration', { exact: true }).fill('Edited fixed test narration');
+    await page.getByRole('button', { name: 'Start rendering' }).click();
     await expect.poll(() => rendered).toBe(true);
-    await expect(page.getByRole('main').getByText(/固定测试计划 · 版本 2/)).toBeVisible();
-    await page.getByRole('button', { name: '刷新产物' }).click();
-    const preview = page.getByRole('img', { name: 'PPT 实际渲染预览：固定测试标题' });
+    await expect(page.getByRole('main').getByText(/Fixed test planning · Version 2/)).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh artifacts' }).click();
+    const preview = page.getByRole('img', { name: 'Rendered slide preview: Fixed test headline' });
     await expect(preview).toHaveAttribute('src', '/api/artifacts/preview-fixture/preview');
     await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-    await expect(page.getByRole('link', { name: '下载素材包' })).toHaveAttribute('href', '/api/artifacts/bundle-fixture/download');
+    await expect(page.getByRole('link', { name: 'Download asset bundle' })).toHaveAttribute('href', '/api/artifacts/bundle-fixture/download');
     await page.getByRole('button', { name: '60s', exact: true }).click();
     await expect(preview).toHaveCount(0);
-    await expect(page.getByText('此版本暂无在线实际预览；完成素材包包含对应时长横竖 PPT 和口播')).toBeVisible();
-    await page.getByLabel('PPT 预览方向').selectOption('portrait');
-    await expect(page.getByText(/结构草稿（非 PPT 实际画面）/)).toBeVisible();
+    await expect(page.getByText('No rendered online preview for this version yet. The completed bundle includes landscape/portrait slides and narration for this duration')).toBeVisible();
+    await page.getByLabel('Slide preview orientation').selectOption('portrait');
+    await expect(page.getByText('60s / Structure draft (not rendered slides)', { exact: true })).toBeVisible();
     await page.screenshot({ path: 'test-results/factory.png', fullPage: true });
   });
 
-  test('切换后台任务后配置阻塞仍可见且能明确重试', async ({ page }) => {
+  test('After switching to background tasks, configuration-required jobs stay visible and can be retried explicitly', async ({ page }) => {
     await routeSession(page); let retried = false;
     await page.route('**/api/events**', route => route.fulfill({ json: { items: [], total: 0 } }));
-    await page.route('**/api/jobs', route => route.fulfill({ json: { items: [{ id: 'job-fixture', kind: 'research', status: retried ? 'queued' : 'blocked', error: retried ? null : '固定测试：缺少模型配置', event_id: 'event-fixture' }], total: 1 } }));
+    await page.route('**/api/jobs', route => route.fulfill({ json: { items: [{ id: 'job-fixture', kind: 'research', status: retried ? 'queued' : 'blocked', error: retried ? null : 'Fixture: model configuration missing', event_id: 'event-fixture' }], total: 1 } }));
     await page.route('**/api/jobs/job-fixture/retry', async route => { retried = true; await route.fulfill({ json: { status: 'queued' } }); });
     await page.goto('/production');
-    await expect(page.getByRole('tab', { name: /后台任务/ })).toBeVisible();
-    await page.getByRole('tab', { name: /后台任务/ }).click();
-    await expect(page.getByText('配置阻塞', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: '查看事件与产物 →' })).toHaveAttribute('href', '/events/event-fixture');
-    await page.getByRole('button', { name: '重试', exact: true }).click();
+    await expect(page.getByRole('tab', { name: /Background tasks/ })).toBeVisible();
+    await page.getByRole('tab', { name: /Background tasks/ }).click();
+    await expect(page.getByText('Configuration required', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View event and artifacts →' })).toHaveAttribute('href', '/events/event-fixture');
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => retried).toBe(true);
-    await expect(page.getByText('排队中', { exact: true })).toBeVisible();
+    await expect(page.getByText('Queued', { exact: true })).toBeVisible();
   });
 });

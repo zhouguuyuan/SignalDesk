@@ -37,7 +37,7 @@ export function useRadarData() {
       setError('');
     } catch (err) {
       if (!mountedRef.current || requestVersion !== requestVersionRef.current) return;
-      setError(err instanceof ApiError ? err.message : '读取事件失败。');
+      setError(err instanceof ApiError ? err.message : 'Could not load events.');
     } finally {
       if (mountedRef.current && requestVersion === requestVersionRef.current) setLoading(false);
     }
@@ -50,7 +50,7 @@ export function useRadarData() {
       const data = await api.tags();
       if (mountedRef.current) setTags(data.items || []);
     } catch {
-      // 标签暂不可用时仍显示事件流。
+      // Keep the event feed visible when tags are temporarily unavailable.
     }
   }, []);
 
@@ -88,7 +88,7 @@ export function useRadarData() {
       await latestLoad.current();
       await loadTags();
     } catch (err) {
-      if (mountedRef.current) setError(err instanceof ApiError ? err.message : '反馈提交失败。');
+      if (mountedRef.current) setError(err instanceof ApiError ? err.message : 'Could not submit feedback.');
     } finally {
       if (mountedRef.current) setBusy('');
     }

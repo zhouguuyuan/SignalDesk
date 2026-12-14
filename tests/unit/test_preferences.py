@@ -1,4 +1,5 @@
-"""确定性标签分类和共享兴趣判断的纯函数测试。"""
+# Deliberate multilingual input coverage; product copy and test descriptions are English.
+"""Pure tests for deterministic tags and shared interests; multilingual text is intentional input coverage."""
 import pytest
 
 from backend.preferences.service import SEED_TAGS, classify, evaluate_interest
@@ -46,7 +47,7 @@ def test_blocking_takes_precedence_over_exploration(tags):
     assert result == {
         "interest_score": 0.0,
         "interest_allowed": False,
-        "interest_reason": "命中已屏蔽标签",
+        "interest_reason": "Matched a blocked tag",
         "exploring": False,
     }
 
@@ -54,7 +55,7 @@ def test_blocking_takes_precedence_over_exploration(tags):
 def test_closed_policy_ignores_old_blocks_and_preserves_original_flow(tags):
     tags[2]["blocked"] = True
     result = evaluate_interest(["ai-agents"], tags, "stable", {"enabled": False})
-    assert result["interest_allowed"] and result["interest_reason"] == "兴趣筛选已关闭"
+    assert result["interest_allowed"] and result["interest_reason"] == "Interest filtering is disabled"
 
 
 def test_unicode_and_explicit_model_release_are_classified(tags):

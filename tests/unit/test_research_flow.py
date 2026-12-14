@@ -1,4 +1,4 @@
-"""确定性研究连接测试；全部使用显式夹具，不调用真实搜索或收费模型。"""
+"""Deterministic research connection tests; explicit fixtures only, no real search or paid models."""
 
 from types import SimpleNamespace
 
@@ -22,16 +22,16 @@ async def test_search_fetch_and_template_are_consumed(configured, monkeypatch):
         return [
             {
                 "url": "https://example.org/new",
-                "title": "固定测试来源",
-                "content": "搜索摘要不能升级为事实：999",
+                "title": "Fixture source",
+                "content": "A search snippet must not become a fact: 999",
             },
-            {"url": "http://127.0.0.1/private", "title": "不可访问"},
+            {"url": "http://127.0.0.1/private", "title": "Inaccessible"},
         ]
 
     async def fetch(url):
         if "127.0.0.1" in url:
-            raise ValueError("禁止内网")
-        return {"url": url, "content": "固定测试正文数字为 42。"}
+            raise ValueError("Private networks are forbidden")
+        return {"url": url, "content": "The fixture body number is 42."}
 
     async def model(task, system, data, **kwargs):
         assert task == "research" and data["event_type"] == "product_release"
@@ -40,17 +40,17 @@ async def test_search_fetch_and_template_are_consumed(configured, monkeypatch):
         assert all("127.0.0.1" not in source["url"] for source in data["sources"])
         source = next(source for source in data["sources"] if source["url"] == "https://example.org/new")
         return {
-            "summary": "固定测试研究",
+            "summary": "Fixture research",
             "confirmed_facts": [
                 {
                     "id": "f1",
-                    "text": "固定测试数字为 42",
+                    "text": "The fixture number is 42",
                     "status": "confirmed",
                     "source_ids": [source["id"]],
-                    "quotes": {source["id"]: "数字为 42"},
+                    "quotes": {source["id"]: "number is 42"},
                 }
             ],
-            "technical_analysis": {"_research_scope": "不能覆盖服务器记录"},
+            "technical_analysis": {"_research_scope": "Must not overwrite server records"},
         }
 
     monkeypatch.setattr(workflows, "tavily_search", search)
@@ -58,13 +58,13 @@ async def test_search_fetch_and_template_are_consumed(configured, monkeypatch):
     monkeypatch.setattr(workflows, "complete_json", model)
     report = await workflows.build_report(
         "fixture",
-        "固定测试产品发布",
+        "Fixture product release",
         [
             {
                 "id": "original",
                 "url": "https://example.org/original",
-                "title": "固定测试",
-                "content": "原始测试正文",
+                "title": "Test fixture",
+                "content": "Original fixture body",
             }
         ],
     )
@@ -77,11 +77,11 @@ async def test_search_fetch_and_template_are_consumed(configured, monkeypatch):
 
 async def test_all_failed_searches_do_not_become_success(configured, monkeypatch):
     async def unavailable(*args, **kwargs):
-        raise httpx.ConnectError("固定测试：搜索不可用")
+        raise httpx.ConnectError("Fixture: search unavailable")
 
     monkeypatch.setattr(workflows, "tavily_search", unavailable)
-    with pytest.raises(ValueError, match="没有可追溯正文"):
-        await workflows.build_report("fixture", "固定测试", [])
+    with pytest.raises(ValueError, match="No traceable source text"):
+        await workflows.build_report("fixture", "Test fixture", [])
 
 
 async def test_download_stops_when_stream_exceeds_limit():
@@ -97,7 +97,7 @@ async def test_download_stops_when_stream_exceeds_limit():
         return httpx.Response(200, stream=Stream())
 
     async with PublicHttpClient(max_bytes=15, retries=0, transport=httpx.MockTransport(handler)) as client:
-        with pytest.raises(HttpFetchError, match="大小限制"):
+        with pytest.raises(HttpFetchError, match="size limit"):
             await client.get("https://example.org/fixture")
     assert yielded == [0, 1]
 
@@ -126,5 +126,5 @@ async def test_search_uses_explicit_proxy(monkeypatch):
         lambda: SimpleNamespace(search_base_url="https://search.example/search", http_proxy="http://127.0.0.1:7890"),
     )
     monkeypatch.setattr(search, "PublicHttpClient", Client)
-    assert await search.free_search("固定测试") == []
+    assert await search.free_search("Test fixture") == []
     assert captured["proxy"] == "http://127.0.0.1:7890"

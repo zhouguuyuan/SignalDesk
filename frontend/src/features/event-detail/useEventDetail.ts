@@ -23,7 +23,7 @@ export function useEventDetail() {
       setSelectedTagIds((eventData.event.tags || []).filter(tag => tag.slug !== 'unknown').map(tag => tag.id));
       setError('');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '读取事件详情失败。');
+      setError(err instanceof ApiError ? err.message : 'Could not load event details.');
     } finally {
       setLoading(false);
     }
@@ -39,7 +39,7 @@ export function useEventDetail() {
   async function action(name: string, fn: () => Promise<unknown>) {
     setBusy(name);
     try { await fn(); await load(); }
-    catch (err) { setError(err instanceof ApiError ? err.message : '操作失败。'); }
+    catch (err) { setError(err instanceof ApiError ? err.message : 'Could not complete the action.'); }
     finally { setBusy(''); }
   }
 

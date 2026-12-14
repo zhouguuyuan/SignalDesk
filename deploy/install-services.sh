@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# 首次安装 AMI 专属服务与新数据库，不开放公网、不改原站服务。
+# Install dedicated SignalDesk services and a new database for the first time without public exposure or changes to existing site services.
 set -euo pipefail
-release="${1:?请提供发布标识}"
+release="${1:?Provide a release identifier}"
 [[ "$release" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || exit 1
 root="/opt/ami/releases/$release"
 [[ $(id -u) == 0 && -x "$root/.venv/bin/python" && -f "/root/ami-backups/$release/bootstrap.json" ]] || exit 1
-[[ ! -e /opt/ami/current ]] || { printf '已有 current，不自动覆盖在线版本\n' >&2; exit 1; }
+[[ ! -e /opt/ami/current ]] || { printf 'current already exists; the live version will not be overwritten automatically\n' >&2; exit 1; }
 [[ ! -e /etc/postgresql/18/main/conf.d/ami.conf ]] || exit 1
 [[ ! -e /etc/systemd/system/postgresql@18-main.service.d/ami.conf ]] || exit 1
 for file in ami.slice ami-api.service ami-worker.service ami-scheduler.service ami-frontend.service ami-ntfy.service; do
-    [[ ! -e "/etc/systemd/system/$file" ]] || { printf '已有同名 unit，不覆盖：%s\n' "$file" >&2; exit 1; }
+    [[ ! -e "/etc/systemd/system/$file" ]] || { printf 'A unit with this name already exists and will not be overwritten: %s\n' "$file" >&2; exit 1; }
 done
-# 当前新装实例仅为 AMI 服务；不修改原站任何数据和 unit。
+# This new instance serves only SignalDesk; do not modify existing site data or units.
 python3 -I - <<'PY'
 from pathlib import Path
 p = Path('/etc/postgresql/18/main/conf.d/ami.conf')
@@ -31,8 +31,8 @@ cd "$root"
 "$root/.venv/bin/python" -m scripts.bootstrap_ami --credentials "/root/ami-backups/$release/bootstrap.json"
 systemctl enable ami.slice ami-api.service ami-frontend.service ami-ntfy.service
 systemctl start ami-api.service ami-frontend.service ami-ntfy.service
-# Worker 与 Scheduler 在接通模型、验证权限后单独启动，避免未验收即产生批量任务。
-printf 'AMI 初始服务已启动；Worker/Scheduler 尚未启动，公网入口尚未激活。\n'
+# Start worker and scheduler separately after configuring models and verifying permissions, avoiding unverified batch execution.
+printf 'Initial SignalDesk services started; worker/scheduler are not started and the public endpoint is not activated.\n'
 free -m; uptime
 systemctl is-active caddy ami-api ami-frontend ami-ntfy postgresql@18-main
 if [[ -n "${SIGNALDESK_PUBLIC_SERVICE:-}" ]]; then

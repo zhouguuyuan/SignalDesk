@@ -1,53 +1,53 @@
-# 工作流与配置说明
+# Workflow and Configuration
 
-SignalDesk 的核心链路采用「固定主干 + 可配置节点」的设计：管理员在 **工作流** 页面统一维护模型、预算、主题与输出开关，团队成员可以查看整条链路与各任务状态。
+SignalDesk's core pipeline uses a "fixed backbone + configurable stages" design: administrators maintain models, budgets, topics, and output toggles on the **Workflow** page, and team members can view the whole pipeline and the status of each job.
 
-## 从零跑通第一份作品
+## Produce your first piece from scratch
 
-1. 按 [README](../README.md) 启动本地或容器实例，使用生成的 `owner` 账号登录。
-2. 打开 **工作流**，选择模型预设、填入 API Key、确认日预算并保存。可使用「测试连接」检查目标接口的 `/models` 列表是否可达。
-3. 选择订阅源、活动主题（关键词 / 排除词）及需要开启的输出阶段。RSS 抓取不需要模型 Key；研究、内容计划与口播重写会调用对应路由的模型。
-4. 趋势雷达出现候选事件后，成员认领选题，Worker 会依次执行研究、计划与已启用的导出阶段；若缺少必要配置或工具（如 FFmpeg），对应节点会提示待配置或阻塞原因。
-5. 在内容工厂可手工微调分镜文案，或附加 prompt 单独重写口播后导出。系统保留历史版本，提交修改时通过版本乐观锁避免多人编辑相互覆盖。
+1. Start a local or container instance as described in the [README](../README.md) and sign in with the generated `owner` account.
+2. Open **Workflow**, select a model preset, enter the API key, confirm the daily budget, and save. Use "Test connection" to check that the target endpoint's `/models` list is reachable.
+3. Choose feeds, the active topic (keywords / excluded terms), and the output stages to enable. RSS collection does not need a model key; research, content planning, and narration rewriting call the model for the corresponding route.
+4. When candidate events appear in the trend radar, a member claims a topic and the worker runs research, planning, and the enabled export stages in order. If required configuration or tools (such as FFmpeg) are missing, the affected stage shows that it needs configuration or why it is blocked.
+5. In the content studio you can fine-tune scene copy by hand, or add a prompt to rewrite only the narration before exporting. The system keeps previous versions and uses optimistic version locking on save so that concurrent editors do not overwrite each other.
 
-## 模型路由与预算控制
+## Model routing and budget control
 
-模型路由遵循单一优先级：**全局默认 → 信息处理 / 内容生产分组 → 单任务覆盖**。
+Model routing follows a single precedence: **global default → intelligence / production group → per-task override**.
 
-- **信息处理组**：负责评分（`scoring`）与证据研究（`research`）。
-- **内容生产组**：负责内容计划（`content_plan`）、口播重写与单分镜重生成（`scene_regeneration`）。
-- **Embedding**：作为独立可选路由配置，未配置时不启用向量检索。
+- **Intelligence group**: scoring (`scoring`) and evidence research (`research`).
+- **Production group**: content planning (`content_plan`), narration rewriting, and single-scene regeneration (`scene_regeneration`).
+- **Embedding**: an independent, optional route; vector retrieval stays disabled when it is not configured.
 
-预设提供常用模型的默认地址与参考单价；自定义模型需填写输入/输出单价以进行日预算控制。已有的本地计划网关可通过 `gateway_plan` 模式接入，在预算确认后直接路由。
+Presets supply default endpoints and reference prices for common models; custom models need input/output prices for daily budget control. An existing local plan gateway can be connected in `gateway_plan` mode and is routed directly after the budget is confirmed.
 
-实例配置由 `backend/pipeline/config.py` 统一管理，保存在权限为 `0600` 的 `instance.json` 中；接口只向前端返回密钥是否已配置，不回传明文。保存新配置后，已在执行中的任务沿用启动时的路由快照，新任务读取最新版本。
+Instance configuration is managed by `backend/pipeline/config.py` and stored in `instance.json` with `0600` permissions. The API tells the frontend only whether a key is configured and never returns the plaintext. After a new configuration is saved, running jobs keep the routing snapshot taken when they started and new jobs read the latest version.
 
-## 各输出阶段与依赖关系
+## Output stages and dependencies
 
-| 阶段 / 能力 | 依赖条件 | 关闭时的行为 |
+| Stage / capability | Requirements | Behavior when disabled |
 | --- | --- | --- |
-| **研究** | 已认领事件 + 可用信息处理模型 | 事件停留在已认领状态，不自动入队研究 |
-| **内容计划** | 带已确认事实的 `ResearchReport` | 完成研究后停止，不生成计划 |
-| **额外口播重写** | 计划、报告 + 模型或 `narration` 插件 | 直接保留计划中的默认口播 |
-| **脚本 / 字幕草稿** | `ContentPlan` | 直接导出文本与估算时间轴 SRT，不调用 PPT 渲染器 |
-| **PPT 渲染** | `ContentPlan`、`ResearchReport` + 内置或外部渲染器 | 不生成 PPTX |
-| **页面预览** | PPT + 本机 LibreOffice / Poppler | 仍可下载 PPTX，页面预览标记为待配置 |
-| **TTS 配音** | 已登记的 `tts` 命令插件 | 仅生成文本，不合成音频 |
-| **视频合成** | `video-compose` 插件 + 实际页面 + 音频 + FFmpeg | 不合成 MP4 |
-| **通知推送** | 活动主题、兴趣/可信度阈值 + ntfy / 飞书配置 | 不影响内容生产，仅不推送提醒 |
+| **Research** | Claimed event + an available intelligence model | The event stays claimed and research is not queued automatically |
+| **Content plan** | A `ResearchReport` with confirmed facts | Stops after research; no plan is generated |
+| **Extra narration rewrite** | Plan and report + a model or `narration` plugin | Keeps the default narration from the plan |
+| **Script / subtitle drafts** | `ContentPlan` | Exports text and an estimated-timing SRT directly without calling the slide renderer |
+| **Slide rendering** | `ContentPlan`, `ResearchReport` + built-in or external renderer | No PPTX is generated |
+| **Page preview** | Slides + local LibreOffice / Poppler | The PPTX can still be downloaded; page preview is marked as needing configuration |
+| **TTS voice-over** | A registered `tts` command plugin | Generates text only; no audio is synthesized |
+| **Video composition** | `video-compose` plugin + real slide pages + audio + FFmpeg | No MP4 is composed |
+| **Notifications** | Active topic, interest/credibility thresholds + ntfy / Feishu configuration | Content production is unaffected; only alerts are not sent |
 
-页面预览与基础视频合成默认针对 `90s` 变体；`60s` 和 `5min` 同样支持导出完整的 PPTX 与脚本。
+Page previews and basic video composition target the `90s` variant by default; `60s` and `5min` also support full PPTX and script export.
 
-## 切换非 AI 主题
+## Switch to a non-AI topic
 
-内置默认主题为 AI 科技（保留重大事件规则）。你也可以在工作流中添加或切换为任意主题（如 `climate`、`opensource` 等），设置包含词、排除词、搜索表达式、标签及允许参与的信源范围。
+The built-in default topic is AI technology (with the major-event rules). You can add or switch to any topic in the workflow (such as `climate` or `opensource`) and set include terms, exclude terms, search expressions, tags, and the allowed source scope.
 
-切换主题时：
-- 不会修改全局信源启停状态，仅限定当前活动主题采纳的来源范围。
-- 既有的历史事件、人工标签、认领记录与已产出内容都会完整保留，在雷达中打开「全部历史」仍可查看。
+When you switch topics:
+- Global source enablement is not changed; only the source scope used by the active topic is restricted.
+- Existing historical events, manual tags, claim records, and produced content are fully preserved and remain visible when you open "All history" in the radar.
 
-## 内置视频插件（`video-compose`）
+## Built-in video plugin (`video-compose`)
 
-在辅助导航的 **扩展插件** 页面安装 `video-compose` 后，工作流末尾会自动挂载视频合成节点，并同步开启所需的 PPT 与页面预览输出。
+After `video-compose` is installed on the **Plugins** page in the secondary navigation, a video composition stage is attached to the end of the workflow automatically, and the required slide and page preview outputs are enabled with it.
 
-合成时会在内容工厂读取关联的上传音频（或由已配置的 TTS 插件生成音频），连同实际导出的 PPT 页面经 FFmpeg 合成 MP4。卸载插件后仅停止后续视频生成，不影响历史已生成的作品。如需开发或接入自定义命令行/HTTP 插件，请参阅 [插件与独立调试](plugins.md)。
+During composition, the content studio's linked uploaded audio (or audio produced by a configured TTS plugin) is combined with the actually exported slide pages into an MP4 through FFmpeg. Uninstalling the plugin only stops future video generation and does not affect previously generated work. To develop or connect a custom command-line/HTTP plugin, see [Plugins and offline debugging](plugins.md).

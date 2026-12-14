@@ -1,4 +1,4 @@
-"""无模型依赖的评分信号；无法由证据计算时返回 None。"""
+"""Model-independent scoring signals; return None when evidence cannot support calculation."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def timeliness(
 def relevance(
     title: str, content: str, entities: list[Any] | None = None, keywords: list[str] | None = None
 ) -> float | None:
-    """实体/关键词确定性初筛；没有配置或命中证据时保持 null。"""
+    """Deterministic entity/keyword screening; retain null without configuration or matching evidence."""
     text = f"{title} {content}".casefold()
     terms = [str(item).casefold() for item in (entities or []) + (keywords or []) if str(item).strip()]
     if not terms:
@@ -32,7 +32,7 @@ def relevance(
 
 
 def _sample(value: Any) -> tuple[float, datetime | None] | None:
-    """标准化真实互动样本，不补造缺失时间戳。"""
+    """Normalize actual engagement samples without inventing missing timestamps."""
     timestamp = None
     raw_value = value
     if isinstance(value, dict):
@@ -60,11 +60,11 @@ def _sample(value: Any) -> tuple[float, datetime | None] | None:
 
 
 def momentum(samples: list[Any] | None) -> tuple[float | None, int]:
-    """至少三次观测，按真实时间间隔计算变化率的变化。
+    """Require at least three observations and calculate rate changes using actual time intervals.
 
-    时间戳序列使用每小时变化率的非等距二阶差商，不能直接套等距二阶差分。
-    纯数字列表仅兼容明确等间隔的历史输入；生产采集总是传入带时间戳样本。
-    输出为相对当前观测量级的编辑评分，不是已校准的播放预测。
+    Timestamped sequences use nonuniform second divided differences of hourly rates, not uniform second differences.
+    Numeric-only lists support explicitly uniform legacy input; production collection always supplies timestamped samples.
+    The output is an editorial score relative to current observations, not a calibrated view prediction.
     """
     normalized = [parsed for sample in (samples or []) if (parsed := _sample(sample)) is not None]
     if len(normalized) < 3:
@@ -98,7 +98,7 @@ def momentum(samples: list[Any] | None) -> tuple[float | None, int]:
 
 
 def information_gap(overseas_heat: float | None, domestic_heat: float | None) -> float | None:
-    """两地热度缺一不可；缺失国内观测不能制造高信息差。"""
+    """Popularity observations from both regions are required; missing domestic observations must not create a large information gap."""
     if overseas_heat is None or domestic_heat is None:
         return None
     try:
@@ -111,7 +111,7 @@ def information_gap(overseas_heat: float | None, domestic_heat: float | None) ->
 
 
 def calibrated_virality(value: float | None, calibration: dict[str, Any] | None) -> float | None:
-    """点赞等互动没有历史校准参数时不伪造归一化热度。"""
+    """Without historical calibration for likes or other engagement, do not fabricate normalized popularity."""
     if value is None or not calibration:
         return None
     try:

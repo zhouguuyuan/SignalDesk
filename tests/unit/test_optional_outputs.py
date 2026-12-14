@@ -9,9 +9,9 @@ def _plan() -> ContentPlan:
     variants = {}
     for key, seconds in (("60s", 60), ("90s", 90), ("5min", 300)):
         variants[key] = ContentVariant(duration_seconds=seconds, scenes=[Scene(
-            id=f"scene-{key}", duration_seconds=seconds, layout="overview", headline="标题", narration="口播",
+            id=f"scene-{key}", duration_seconds=seconds, layout="overview", headline="Headline", narration="Narration",
         )])
-    return ContentPlan(event_id="event", report_id="report", title="标题", hook="开场", variants=variants)
+    return ContentPlan(event_id="event", report_id="report", title="Headline", hook="Opening", variants=variants)
 
 
 async def test_scripts_only_does_not_require_renderer(tmp_path):
@@ -34,5 +34,5 @@ def test_render_audio_rejects_text_disguised_as_audio(tmp_path, monkeypatch):
     fake_audio.write_text("not an audio stream", encoding="utf-8")
     monkeypatch.setattr(audio_module, "synthesize_audio", lambda *args, **kwargs: {"path": str(fake_audio)})
     monkeypatch.setattr(audio_module.shutil, "which", lambda name: "/bin/false" if name == "ffprobe" else None)
-    with pytest.raises(RuntimeError, match="ffprobe 音频验证失败"):
+    with pytest.raises(RuntimeError, match="ffprobe audio verification failed"):
         audio_module.render_audio("tts", _plan(), object(), tmp_path)

@@ -1,4 +1,4 @@
-"""采集统一入口。"""
+"""Unified collection entry point."""
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +27,7 @@ async def _wait_for_rate_limit(host: str, seconds: float) -> None:
 
 
 async def collect_source(kind: str, url: str, options: dict, cursor: dict) -> CollectionResult:
-    """采集一批内容；失败抛出异常，绝不把失败伪装为空列表。"""
+    """Collect one batch; raise on failure rather than presenting a failed request as an empty list."""
     settings = get_settings()
     adapter = get_adapter(kind)
     canonical_kind = adapter.kind
