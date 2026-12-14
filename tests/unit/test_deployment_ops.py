@@ -83,6 +83,14 @@ def test_snapshot_does_not_fabricate_heartbeat_or_leak_db_error(tmp_path, monkey
     assert "private-credential" not in json.dumps(result) and "secret-db-url" not in json.dumps(result)
 
 
+def test_maintenance_commands_match_actual_deployment():
+    native = deployment.maintenance_commands('native')
+    assert 'ami-api' in native['status']
+    assert all('docker' not in value for value in native.values())
+    assert 'docker compose' in deployment.maintenance_commands('compose')['logs']
+    assert deployment.maintenance_commands('unknown') == {}
+
+
 def test_api_requires_admin_before_reading_deployment(monkeypatch):
     monkeypatch.setattr(api, "deployment_snapshot", lambda: {"schema": "test"})
     with TestClient(api.app) as client:

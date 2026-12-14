@@ -97,6 +97,8 @@ scripts/dev start --instance-dir ./instance
 
 > 如需在已有 Ubuntu 主机上通过 systemd + 共用 Caddy 进行原生共机部署，可参考 [`deploy/README.md`](../deploy/README.md)。
 
+含 `web/server.js` 的原生发布包会显示 `native` 部署模式，维护面板提供原生健康检查、systemd 状态和日志命令，不会套用 Docker 命令。`scripts/deploy.py` 的预检和备份面向 Compose，不适用于该原生布局。升级现有原生实例时保留生产 env、数据库和 storage，构建新的 release 后切换 `current`；不要重跑首次账号、路由或通知初始化。
+
 ## 无域名、多实例与小内存主机
 
 无域名时沿用默认 loopback frontend，不使用 server/https override：本地执行 `ssh -N -L 13100:127.0.0.1:3100 user@server`，访问 `http://127.0.0.1:13100/`。站点 URL/cookie 与实际访问方式必须一致；不要将携带登录态的明文 HTTP 暴露公网。

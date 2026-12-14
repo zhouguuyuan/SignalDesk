@@ -9,7 +9,7 @@ PUBLIC_SCRIPTS = (
     'access_key.py', 'create_deployment_credentials.py', 'bootstrap_ami.py', 'browser_deployed_ami.py', 'browser_smoke.py',
     'deployed_sample.py', 'package_ami_release.py', 'provision_ami_host.sh', 'render_fixture.py',
     'smoke_deployed_ami.py', 'smoke_pipeline.py', 'verify_ami_access.py', 'verify_key_sites.py',
-    'verify_pptx.py', 'dev',
+    'verify_pptx.py', 'dev', 'deploy.py',
 )
 
 
